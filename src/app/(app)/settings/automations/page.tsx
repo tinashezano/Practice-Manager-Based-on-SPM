@@ -9,7 +9,7 @@ import { saveAutomation } from "./actions";
 
 export const metadata = { title: "Automations" };
 
-const CONFIG_LABELS: Record<string, string> = { days: "Days", dueDays: "Due in (business days)", max: "Max reminders" };
+const CONFIG_LABELS: Record<string, string> = { days: "Days", dueDays: "Due in (business days)", max: "Max reminders", daysAhead: "Include tasks due within (working days)" };
 
 export default async function AutomationsPage() {
   await requirePermission("settings.manage");

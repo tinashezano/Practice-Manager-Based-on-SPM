@@ -33,6 +33,11 @@ export const AUTOMATIONS = {
     detail: "Emails the client the list of what's still outstanding with their upload link. After the last reminder, creates a task to call them.",
     config: { days: 3, max: 4 } as Config,
   },
+  "task.dueReminders": {
+    title: "Morning email of tasks that are due",
+    detail: "Each working day at 06:00, everyone gets one email listing their overdue tasks and those due today or within the set number of working days. Sent from their own Gmail, or a Director's; until someone connects Google, it's an in-app notification only.",
+    config: { daysAhead: 1 } as Config,
+  },
   "task.recurrence": {
     title: "Create the next occurrence of recurring tasks",
     detail: "When a repeating task is completed, the next one is created with its subtasks reset.",

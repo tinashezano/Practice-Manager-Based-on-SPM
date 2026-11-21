@@ -15,6 +15,7 @@ import { createProjectFromTemplate } from "@/lib/projects";
 import { finalizeIfComplete, totalsOf } from "@/lib/proposals";
 import { enqueue } from "@/lib/jobs";
 import { notify } from "@/lib/notify";
+import { sendDueReminders } from "@/lib/due-reminders";
 import { nextOccurrence } from "@/lib/recurrence";
 import { getAutomation } from "./settings";
 
@@ -419,6 +420,8 @@ async function dailyJob() {
     await notify([r.ownerId, ...directors.map((d) => d.id)], "system", { title: `Time to review: ${r.title}`, body: "This SOP's review date has arrived.", link: `/resources/${r.id}` });
     await db.resource.update({ where: { id: r.id }, data: { reviewNotifiedAt: new Date() } });
   }
+  const reminders = await getAutomation("task.dueReminders");
+  if (reminders.enabled) await sendDueReminders(reminders.config.daysAhead ?? 1);
   await scheduleNextDaily();
 }
 

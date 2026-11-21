@@ -76,6 +76,30 @@ export function bookingConfirmationEmail(p: { name: string; title: string; when:
   };
 }
 
+type DueItem = { title: string; where: string; due: string; url: string };
+
+/** The morning digest of a team member's overdue and upcoming tasks. */
+export function dueTasksEmail(p: { name: string; dateLabel: string; summary: string; overdue: DueItem[]; dueToday: DueItem[]; upcoming: DueItem[]; tasksUrl: string }) {
+  const first = p.name.split(" ")[0]!;
+  const MAX = 15;
+  const section = (title: string, items: DueItem[], colour: string) => {
+    if (!items.length) return { html: "", text: "" };
+    const shown = items.slice(0, MAX);
+    const more = items.length - shown.length;
+    return {
+      html: `<p style="margin:18px 0 6px;font-weight:bold;color:${colour}">${esc(title)} (${items.length})</p><ul style="margin:0;padding-left:18px">${shown
+        .map((i) => `<li style="margin:3px 0"><a href="${esc(i.url)}" style="color:#1b1f3b">${esc(i.title)}</a> <span style="color:#6b7090">· ${esc(i.where)} · ${esc(i.due)}</span></li>`)
+        .join("")}${more ? `<li style="color:#6b7090">and ${more} more</li>` : ""}</ul>`,
+      text: `\n${title} (${items.length})\n${shown.map((i) => `- ${i.title} (${i.where}, ${i.due})`).join("\n")}${more ? `\n- and ${more} more` : ""}\n`,
+    };
+  };
+  const parts = [section("Overdue", p.overdue, "#dc2626"), section("Due today", p.dueToday, "#d97706"), section("Coming up", p.upcoming, "#4f46e5")];
+  return {
+    html: layout(`<p>Good morning ${esc(first)},</p><p>Here's what needs your attention today: ${esc(p.summary)}.</p>${parts.map((x) => x.html).join("")}${button(p.tasksUrl, "Open my tasks")}`),
+    text: `Good morning ${first},\n\nHere's what needs your attention today: ${p.summary}.\n${parts.map((x) => x.text).join("")}\nOpen your tasks: ${p.tasksUrl}`,
+  };
+}
+
 export function inviteEmail(p: { name: string; inviterName: string; firmName: string; url: string; days: number }) {
   const first = p.name.split(" ")[0]!;
   return {
