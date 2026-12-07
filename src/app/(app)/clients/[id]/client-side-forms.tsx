@@ -3,7 +3,9 @@
 import { Plus } from "lucide-react";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Button, inputClass } from "@/components/ui";
+import { RepeatPicker } from "@/components/repeat-picker";
 import { todayISO } from "@/lib/dates";
+import type { RepeatRule } from "@/lib/recurrence";
 import { addContact, createProject, type FormState } from "../actions";
 
 function useResetOnSuccess(state: FormState, pending: boolean, onDone: () => void) {
@@ -45,12 +47,13 @@ export function NewProjectForm({
   currentUserId,
 }: {
   clientId: string;
-  templates: { id: string; name: string; description: string | null; taskCount: number }[];
+  templates: { id: string; name: string; description: string | null; taskCount: number; repeat: RepeatRule | null }[];
   staff: { id: string; name: string }[];
   currentUserId: string;
 }) {
   const [open, setOpen] = useState(false);
   const [templateId, setTemplateId] = useState("");
+  const [start, setStart] = useState(todayISO());
   const [state, action, pending] = useActionState<FormState, FormData>(createProject, {});
   useResetOnSuccess(state, pending, () => setOpen(false));
   const template = templates.find((t) => t.id === templateId);
@@ -80,12 +83,17 @@ export function NewProjectForm({
         </label>
         <label className="block text-xs font-medium text-muted">
           Start
-          <input name="startDate" type="date" defaultValue={todayISO()} className={`${inputClass} mt-1`} />
+          <input name="startDate" type="date" value={start} onChange={(e) => setStart(e.target.value || todayISO())} className={`${inputClass} mt-1`} />
         </label>
         <label className="block text-xs font-medium text-muted">
           Due
           <input name="dueDate" type="date" className={`${inputClass} mt-1`} />
         </label>
+      </div>
+      <div className="block text-xs font-medium text-muted">
+        Repeats
+        {/* Re-mounts with each template so its own repeat setting is the default. */}
+        <RepeatPicker key={templateId} name="repeat" value={template?.repeat ?? null} anchor={start} allowAfterDays={false} className="mt-1" />
       </div>
       {template && <p className="text-xs text-muted">Tasks are assigned to the owner and dated from the start date.</p>}
       {state.error && <p className="text-xs text-danger">{state.error}</p>}

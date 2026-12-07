@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ClipboardCheck, Mail, Pencil, Phone, Star, X } from "lucide-react";
+import { ClipboardCheck, Mail, Pencil, Phone, Repeat, Star, X } from "lucide-react";
 import { STAGE_INFO } from "@/lib/onboarding-meta";
 import { progress as onboardingProgress } from "@/lib/onboarding";
 import { Avatar } from "@/components/avatar";
@@ -10,11 +10,12 @@ import { Badge, Button, Card } from "@/components/ui";
 import { formatDate } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { can } from "@/lib/permissions";
+import { describeRule, parseRule } from "@/lib/recurrence";
 import { requirePermission } from "@/lib/session";
 import { DeleteButton } from "@/components/delete-button";
 import { deleteClientAction, deleteProjectAction } from "../../delete-actions";
 import { CLIENT_STATUS_META, ENTITY_LABELS, PROJECT_STATUS_META } from "@/lib/task-meta";
-import { removeContact, setProjectStatus } from "../actions";
+import { removeContact, setProjectStatus, stopProjectRepeat } from "../actions";
 import { AddContactForm, NewProjectForm } from "./client-side-forms";
 
 export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<TaskSearchParams> }) {
@@ -158,6 +159,21 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
                       <span className="inline-flex items-center gap-1">{p.dueDate && `Due ${formatDate(p.dueDate)}`} <Avatar user={p.owner} size="xs" /></span>
                     </div>
                   </Link>
+                  {!!p.repeat && (
+                    <div className="mt-2 flex items-center gap-1.5 text-[11px] text-brand">
+                      <Repeat size={11} />
+                      <span className="min-w-0 flex-1 truncate" title={describeRule(parseRule(p.repeat))}>
+                        {describeRule(parseRule(p.repeat))}
+                        {p.nextRunDate && <span className="text-muted"> · next starts {formatDate(p.nextRunDate)}</span>}
+                      </span>
+                      {manage && (
+                        <form action={stopProjectRepeat}>
+                          <input type="hidden" name="projectId" value={p.id} />
+                          <button className="text-muted hover:text-danger" title="No further projects will be created">Stop repeating</button>
+                        </form>
+                      )}
+                    </div>
+                  )}
                   {manage && (
                     <form action={setProjectStatus} className="mt-2 flex items-center gap-1">
                       <input type="hidden" name="projectId" value={p.id} />
@@ -182,7 +198,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <div className="mt-4">
               <NewProjectForm
                 clientId={id}
-                templates={templates.map((t) => ({ id: t.id, name: t.name, description: t.description, taskCount: t._count.tasks }))}
+                templates={templates.map((t) => ({ id: t.id, name: t.name, description: t.description, taskCount: t._count.tasks, repeat: parseRule(t.repeat) }))}
                 staff={staff}
                 currentUserId={user.id}
               />

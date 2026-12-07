@@ -2,11 +2,12 @@
 
 import clsx from "clsx";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, FolderKanban } from "lucide-react";
+import { ChevronDown, ChevronRight, FolderKanban, Repeat } from "lucide-react";
 import { useState } from "react";
 import { deleteTask, updateTask } from "@/app/(app)/tasks/actions";
 import { DeleteButton } from "@/components/delete-button";
 import { Avatar } from "@/components/avatar";
+import { describeRule, parseRule } from "@/lib/recurrence";
 import type { TaskRow } from "@/lib/task-queries";
 import { taskHome } from "@/lib/task-meta";
 import { Badge } from "@/components/ui";
@@ -82,6 +83,7 @@ function Row({ task, depth, expanded, onExpand }: { task: TaskRow | TaskRow["sub
         <Link href={hrefWith({ task: task.id })} scroll={false} className={clsx("truncate text-sm hover:text-brand", done && "text-muted line-through")}>
           {task.title}
         </Link>
+        {!!task.repeat && <span title={describeRule(parseRule(task.repeat))} className="shrink-0 text-muted"><Repeat size={12} aria-label="Repeats" /></span>}
         <SubtaskProgress subtasks={subtasks} />
         <CommentCount count={comments} />
         <PriorityBadge priority={task.priority} />

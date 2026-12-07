@@ -1,10 +1,11 @@
 "use server";
 
-import { Priority } from "@prisma/client";
+import { Prisma, Priority } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { repeatSchema } from "@/lib/recurrence";
 import { requirePermission } from "@/lib/session";
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -31,6 +32,16 @@ export async function updateTemplate(id: string, input: { name: string; descript
   const clash = await db.projectTemplate.findUnique({ where: { name } });
   if (clash && clash.id !== id) return { ok: false, error: "Another template already has that name" };
   await db.projectTemplate.update({ where: { id }, data: { name, description: input.description.trim() || null } });
+  return done(id);
+}
+
+/** How projects started from this template repeat (null = one-off). Existing projects keep their own schedule. */
+export async function setTemplateRepeat(id: string, repeat: unknown): Promise<Result> {
+  await requirePermission("resources.edit");
+  const rule = repeat === null ? null : repeatSchema.safeParse(repeat);
+  if (rule && !rule.success) return { ok: false, error: "That repeat setting isn't valid" };
+  if (rule?.success && rule.data.freq === "afterDays") return { ok: false, error: "Projects repeat on a schedule; choose daily, weekly, monthly or yearly" };
+  await db.projectTemplate.update({ where: { id }, data: { repeat: rule?.success ? rule.data : Prisma.DbNull } });
   return done(id);
 }
 

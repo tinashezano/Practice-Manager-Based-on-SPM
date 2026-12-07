@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { BookOpen } from "lucide-react";
+import { BookOpen, Repeat } from "lucide-react";
 import { Button, Card, PageHeader, inputBase } from "@/components/ui";
 import { db } from "@/lib/db";
 import { can } from "@/lib/permissions";
+import { describeRule, parseRule } from "@/lib/recurrence";
 import { requirePermission } from "@/lib/session";
 import { DeleteButton } from "@/components/delete-button";
 import { deleteJobTemplateAction } from "../../delete-actions";
@@ -51,6 +52,7 @@ export default async function TemplatesPage() {
                 <span className="inline-flex items-center gap-1"><BookOpen size={12} /> {linked}/{t.tasks.length} linked to SOPs</span>
                 <span>{t._count.projects} project{t._count.projects === 1 ? "" : "s"}</span>
               </div>
+              {!!t.repeat && <div className="mt-1 inline-flex items-center gap-1 text-xs text-brand"><Repeat size={12} /> {describeRule(parseRule(t.repeat))}</div>}
               {t.services.length > 0 && <div className="mt-1 text-xs text-muted">Service: {t.services.map((s) => s.name).join(", ")}</div>}
             </Card>
           );

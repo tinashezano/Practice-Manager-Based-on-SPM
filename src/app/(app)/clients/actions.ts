@@ -1,11 +1,12 @@
 "use server";
 
-import { ClientStatus, EntityType, ProjectStatus } from "@prisma/client";
+import { ClientStatus, EntityType, Prisma, ProjectStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { todayISO } from "@/lib/dates";
 import { createProjectFromTemplate } from "@/lib/projects";
+import { repeatSchema } from "@/lib/recurrence";
 import { db } from "@/lib/db";
 import { emitEvent } from "@/lib/events";
 import { notify } from "@/lib/notify";
@@ -82,6 +83,18 @@ const projectSchema = z.object({
   ownerId: z.preprocess(blank, z.string().nullable().optional()),
   startDate: z.preprocess(blank, z.string().nullable().optional()),
   dueDate: z.preprocess(blank, z.string().nullable().optional()),
+  // The repeat picker posts its rule as JSON ("" = doesn't repeat).
+  repeat: z.preprocess(
+    (v) => {
+      if (typeof v !== "string" || !v) return null;
+      try {
+        return JSON.parse(v);
+      } catch {
+        return "invalid";
+      }
+    },
+    repeatSchema.refine((r) => r.freq !== "afterDays", { message: "Projects repeat on a schedule" }).nullable(),
+  ),
 });
 
 /**
@@ -105,6 +118,7 @@ export async function createProject(_: FormState, formData: FormData): Promise<F
       createdById: actor.id,
       startDate: parsed.data.startDate ?? todayISO(),
       dueDate: parsed.data.dueDate ?? null,
+      repeat: parsed.data.repeat,
     });
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Couldn't create the project" };
@@ -113,6 +127,13 @@ export async function createProject(_: FormState, formData: FormData): Promise<F
   await notify([owner], actor.id, { title: `New project assigned to you: ${project.name}`, link: `/clients/${clientId}?project=${project.id}` });
   revalidatePath("/", "layout");
   return {};
+}
+
+/** Stops a recurring project's series: no further projects are created. */
+export async function stopProjectRepeat(formData: FormData) {
+  await requirePermission("clients.manage");
+  const project = await db.project.update({ where: { id: String(formData.get("projectId")) }, data: { repeat: Prisma.DbNull, nextRunDate: null } });
+  revalidatePath(`/clients/${project.clientId}`);
 }
 
 export async function setProjectStatus(formData: FormData) {

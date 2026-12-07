@@ -147,21 +147,19 @@ model Project {
   dueDate     DateTime?        @db.Date
   templateId  String?
   template    ProjectTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  // Recurring projects: the latest project in a series carries the rule; the
+  // daily job creates the next one (named "seriesName – period") on nextRunDate.
+  repeat      Json?
+  repeatCount Int              @default(1)
+  seriesName  String?
+  nextRunDate DateTime?        @db.Date
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 
   tasks Task[]
 
   @@index([clientId])
-}
-
-enum Recurrence {
-  NONE
-  WEEKLY
-  MONTHLY
-  BIMONTHLY
-  QUARTERLY
-  ANNUALLY
+  @@index([nextRunDate])
 }
 
 enum TaskStatus {
@@ -194,7 +192,10 @@ model Task {
   // Set on tasks created by an automation (e.g. "deal.discovery_call") so
   // completing them can trigger the next step.
   automationKey   String?
-  recurrence      Recurrence @default(NONE)
+  // Repeat rule (src/lib/recurrence.ts); the next task is created when this one is completed.
+  repeat          Json?
+  // Which occurrence this is (1 = first), for rules that end after N times.
+  repeatCount     Int        @default(1)
   projectId       String?
   project         Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
   parentId        String?
@@ -260,6 +261,8 @@ model ProjectTemplate {
   id          String         @id @default(cuid())
   name        String         @unique
   description String?
+  // Default repeat rule for projects started from this template.
+  repeat      Json?
   createdAt   DateTime       @default(now())
   tasks       TemplateTask[]
   projects    Project[]

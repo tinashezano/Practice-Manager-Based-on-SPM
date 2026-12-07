@@ -14,7 +14,9 @@ import { TaskTimer, type RunningTimer } from "@/components/timer";
 import { logTimeAction } from "@/app/(app)/time/actions";
 import { ACCEPT_ATTR, formatBytes } from "@/lib/file-meta";
 import type { TaskDetail } from "@/lib/task-queries";
-import { PRIORITIES, PRIORITY_META, RECURRENCE_LABELS, STATUS_META, TASK_STATUSES, taskHome } from "@/lib/task-meta";
+import { PRIORITIES, PRIORITY_META, STATUS_META, TASK_STATUSES, taskHome } from "@/lib/task-meta";
+import { RepeatPicker } from "@/components/repeat-picker";
+import { parseRule } from "@/lib/recurrence";
 import { DueDate, StatusBadge } from "./task-bits";
 import { QuickAdd } from "./quick-add";
 import { useAction } from "./use-action";
@@ -130,9 +132,15 @@ export function TaskPanel({
           </Field>
           {!task.parent && (
             <Field label="Repeats">
-              <select defaultValue={task.recurrence} disabled={disabled} onChange={(e) => save({ recurrence: e.target.value as TaskDetail["recurrence"] })} className={fieldClass}>
-                {Object.entries(RECURRENCE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
+              <RepeatPicker
+                key={`${task.id}-${JSON.stringify(task.repeat)}`}
+                value={parseRule(task.repeat)}
+                anchor={toISODate(task.dueDate ?? task.startDate) || todayISO()}
+                disabled={disabled}
+                onChange={(repeat) => save({ repeat })}
+              />
+              {!!task.repeat && task.repeatCount > 1 && <p className="mt-1 text-[11px] text-muted">Occurrence {task.repeatCount}. The next one is created when this is done.</p>}
+              {!!task.repeat && task.repeatCount <= 1 && <p className="mt-1 text-[11px] text-muted">The next one is created when this is done.</p>}
             </Field>
           )}
           <Field label="SOP">

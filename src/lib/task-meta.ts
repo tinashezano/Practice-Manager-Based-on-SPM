@@ -1,4 +1,4 @@
-import type { ClientStatus, EntityType, Priority, ProjectStatus, Recurrence, TaskStatus } from "@prisma/client";
+import type { ClientStatus, EntityType, Priority, ProjectStatus, TaskStatus } from "@prisma/client";
 
 type Tone = "neutral" | "brand" | "success" | "warning" | "danger";
 
@@ -59,11 +59,3 @@ export function taskHome(t: HomeInput) {
   return { key: "none", name: "No client", href: "/tasks", isLead: false };
 }
 
-export const RECURRENCE_LABELS: Record<Recurrence, string> = {
-  NONE: "Doesn't repeat",
-  WEEKLY: "Weekly",
-  MONTHLY: "Monthly",
-  BIMONTHLY: "Every 2 months (VAT)",
-  QUARTERLY: "Quarterly",
-  ANNUALLY: "Annually",
-};

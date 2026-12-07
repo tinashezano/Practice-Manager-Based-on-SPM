@@ -1,4 +1,4 @@
-import type { DealStage, Prisma } from "@prisma/client";
+import { Prisma, type DealStage } from "@prisma/client";
 import { firmDate } from "@/lib/availability";
 import { bookingUrl, formatWhen, manageUrl } from "@/lib/booking";
 import { addDays, parseISODate, todayISO } from "@/lib/dates";
@@ -11,12 +11,12 @@ import { onStepTaskCompleted } from "@/lib/staff-onboarding";
 import { DEFAULT_WELCOME, getFirmSettings, proposalNumber } from "@/lib/firm";
 import { formatRand } from "@/lib/money";
 import { createPlan, createSubscription } from "@/lib/paystack";
-import { createProjectFromTemplate } from "@/lib/projects";
+import { createProjectFromTemplate, startDueRecurringProjects } from "@/lib/projects";
 import { finalizeIfComplete, totalsOf } from "@/lib/proposals";
 import { enqueue } from "@/lib/jobs";
 import { notify } from "@/lib/notify";
 import { sendDueReminders } from "@/lib/due-reminders";
-import { nextOccurrence } from "@/lib/recurrence";
+import { nextInSeries, parseRule } from "@/lib/recurrence";
 import { getAutomation } from "./settings";
 
 // Keys stored on automation-created tasks.
@@ -222,20 +222,28 @@ async function onTaskCompleted(taskId: string, actorId: string | null) {
     }
   }
 
-  if (task.recurrence !== "NONE" && !task.parentId && (await getAutomation("task.recurrence")).enabled) {
+  if (task.repeat && !task.parentId && (await getAutomation("task.recurrence")).enabled) {
     await createNextOccurrence(task);
   }
 }
 
 async function createNextOccurrence(task: Prisma.TaskGetPayload<{ include: { subtasks: true } }>) {
+  const rule = parseRule(task.repeat);
+  const today = todayISO();
   const base = task.dueDate ?? task.startDate;
-  const anchor = base ? base.toISOString().slice(0, 10) : todayISO();
-  const nextDue = nextOccurrence(anchor, task.recurrence)!;
-  const shift = (d: Date | null) => {
-    if (!d) return null;
-    const delta = Math.round((parseISODate(nextDue)!.getTime() - parseISODate(anchor)!.getTime()) / 86_400_000);
-    return parseISODate(addDays(d.toISOString().slice(0, 10), delta));
-  };
+  const baseISO = base ? base.toISOString().slice(0, 10) : null;
+  // "Days after" counts from completion; other rules follow the schedule from
+  // the due date, skipping dates already past if the task was finished late.
+  const anchor = rule?.freq === "afterDays" || !baseISO ? today : baseISO;
+  const nextDue = rule ? nextInSeries(rule, anchor, task.repeatCount, today) : null;
+  if (!rule || !nextDue) {
+    // Series finished (or the rule is unreadable): this task stops repeating.
+    await db.task.update({ where: { id: task.id }, data: { repeat: Prisma.DbNull } });
+    return;
+  }
+  // Start date and subtask due dates keep their distance from the due date.
+  const delta = baseISO ? Math.round((parseISODate(nextDue)!.getTime() - parseISODate(baseISO)!.getTime()) / 86_400_000) : 0;
+  const shift = (d: Date | null) => (d && baseISO ? parseISODate(addDays(d.toISOString().slice(0, 10), delta)) : null);
   await db.$transaction(async (tx) => {
     const next = await tx.task.create({
       data: {
@@ -249,9 +257,11 @@ async function createNextOccurrence(task: Prisma.TaskGetPayload<{ include: { sub
         createdById: task.createdById,
         priority: task.priority,
         estimateMinutes: task.estimateMinutes,
-        recurrence: task.recurrence,
+        resourceId: task.resourceId,
+        repeat: rule,
+        repeatCount: task.repeatCount + 1,
         startDate: shift(task.startDate),
-        dueDate: base ? shift(task.dueDate) : parseISODate(nextDue),
+        dueDate: parseISODate(nextDue),
         position: task.position,
       },
     });
@@ -273,7 +283,7 @@ async function createNextOccurrence(task: Prisma.TaskGetPayload<{ include: { sub
       });
     }
     // The finished one no longer repeats; the new one carries the schedule.
-    await tx.task.update({ where: { id: task.id }, data: { recurrence: "NONE" } });
+    await tx.task.update({ where: { id: task.id }, data: { repeat: Prisma.DbNull } });
   });
 }
 
@@ -420,6 +430,7 @@ async function dailyJob() {
     await notify([r.ownerId, ...directors.map((d) => d.id)], "system", { title: `Time to review: ${r.title}`, body: "This SOP's review date has arrived.", link: `/resources/${r.id}` });
     await db.resource.update({ where: { id: r.id }, data: { reviewNotifiedAt: new Date() } });
   }
+  if ((await getAutomation("project.recurrence")).enabled) await startDueRecurringProjects();
   const reminders = await getAutomation("task.dueReminders");
   if (reminders.enabled) await sendDueReminders(reminders.config.daysAhead ?? 1);
   await scheduleNextDaily();

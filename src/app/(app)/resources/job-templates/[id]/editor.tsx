@@ -6,7 +6,9 @@ import type { Priority } from "@prisma/client";
 import { useAction } from "@/components/tasks/use-action";
 import { Button, inputBase, inputClass } from "@/components/ui";
 import { PRIORITIES, PRIORITY_META } from "@/lib/task-meta";
-import { addTemplateTask, deleteTemplate, deleteTemplateTask, moveTemplateTask, updateTemplate, updateTemplateTask } from "../actions";
+import { RepeatPicker } from "@/components/repeat-picker";
+import type { RepeatRule } from "@/lib/recurrence";
+import { addTemplateTask, deleteTemplate, deleteTemplateTask, moveTemplateTask, setTemplateRepeat, updateTemplate, updateTemplateTask } from "../actions";
 
 type T = { id: string; title: string; dueOffsetDays: number | null; estimateMinutes: number | null; priority: Priority; resourceId: string | null; subtasks: T[] };
 type Opt = { id: string; title: string };
@@ -37,9 +39,10 @@ function Row({ t, depth, resources, first, last }: { t: T; depth: number; resour
   );
 }
 
-export function TemplateEditor({ id, name, description, tasks, resources }: { id: string; name: string; description: string; tasks: T[]; resources: Opt[] }) {
+export function TemplateEditor({ id, name, description, repeat, anchor, tasks, resources }: { id: string; name: string; description: string; repeat: RepeatRule | null; anchor: string; tasks: T[]; resources: Opt[] }) {
   const { run, pending, toast } = useAction();
   const [v, setV] = useState({ name, description });
+  const [rule, setRule] = useState(repeat);
   const dirty = v.name !== name || v.description !== description;
   return (
     <div className="space-y-4">
@@ -47,6 +50,11 @@ export function TemplateEditor({ id, name, description, tasks, resources }: { id
       <div className="space-y-2">
         <input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} className={`${inputClass} text-lg font-semibold`} aria-label="Template name" />
         <input value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} placeholder="What this job covers" className={inputClass} aria-label="Description" />
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-background px-3 py-2.5">
+          <span className="text-sm font-medium">Repeats</span>
+          <RepeatPicker value={repeat} anchor={anchor} allowAfterDays={false} onChange={(r) => { setRule(r); run(() => setTemplateRepeat(id, r)); }} className="w-72" />
+          <span className="text-xs text-muted">{rule ? "Each project from this template is followed by the next one automatically (e.g. one per month), with all these tasks." : "One-off: projects from this template don't repeat."}</span>
+        </div>
         <div className="flex gap-2">
           <Button variant="secondary" disabled={!dirty || pending} onClick={() => run(() => updateTemplate(id, v))}>Save name</Button>
           <Button variant="ghost" className="ml-auto text-danger" onClick={() => confirm("Delete this template? Existing projects keep their tasks.") && run(() => deleteTemplate(id))}><Trash2 size={14} /> Delete template</Button>
@@ -54,7 +62,7 @@ export function TemplateEditor({ id, name, description, tasks, resources }: { id
       </div>
       <div className="overflow-x-auto rounded-xl border border-border bg-surface">
         <div className="grid min-w-[760px] grid-cols-[1fr_80px_80px_110px_minmax(140px,220px)_80px] gap-2 border-b border-border bg-background px-3 py-2 text-xs font-medium text-muted">
-          <span>Task</span><span className="text-right">Due day</span><span className="text-right">Hours</span><span>Priority</span><span>SOP</span><span />
+          <span>Task</span><span className="text-right" title="Days after the project starts">Due day</span><span className="text-right">Hours</span><span>Priority</span><span>SOP</span><span />
         </div>
         <div className="min-w-[760px]">
           {tasks.map((t, i) => (

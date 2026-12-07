@@ -1,10 +1,14 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { addDays, parseISODate, todayISO } from "@/lib/dates";
 import { db } from "@/lib/db";
+import { notify } from "@/lib/notify";
+import { nextInSeries, parseRule, periodLabel, type RepeatRule } from "@/lib/recurrence";
 
 /**
  * Creates a project for a client. With a template, its tasks and subtasks are
  * created too, due relative to the start date and assigned to the owner.
+ * A repeat rule (given, or the template's) makes it the first of a series:
+ * it's named "Name – period" and the daily job creates the next one.
  */
 export async function createProjectFromTemplate(p: {
   clientId: string;
@@ -15,14 +19,24 @@ export async function createProjectFromTemplate(p: {
   createdById: string | null;
   startDate?: string | null;
   dueDate?: string | null;
+  /** undefined = use the template's rule; null = doesn't repeat. */
+  repeat?: RepeatRule | null;
+  repeatCount?: number;
 }) {
   const template = p.templateId
     ? await db.projectTemplate.findUnique({ where: { id: p.templateId }, include: { tasks: { orderBy: { position: "asc" } } } })
     : null;
-  const name = p.name || template?.name;
-  if (!name) throw new Error("Give the project a name or pick a template");
+  const baseName = p.name || template?.name;
+  if (!baseName) throw new Error("Give the project a name or pick a template");
   const start = p.startDate ?? todayISO();
   if (!parseISODate(start)) throw new Error("Invalid start date");
+  const rule = p.repeat === undefined ? parseRule(template?.repeat) : p.repeat;
+  const count = p.repeatCount ?? 1;
+  // One project per period: a series started mid-month whose rule falls later
+  // that same month (e.g. "last working day") starts its next one next month.
+  let nextRun = rule ? nextInSeries(rule, start, count) : null;
+  while (rule && nextRun && periodLabel(rule, nextRun) === periodLabel(rule, start)) nextRun = nextInSeries(rule, nextRun, count);
+  const name = rule ? `${baseName} – ${periodLabel(rule, start)}` : baseName;
 
   return db.$transaction(async (tx: Prisma.TransactionClient) => {
     const project = await tx.project.create({
@@ -34,6 +48,7 @@ export async function createProjectFromTemplate(p: {
         templateId: template?.id,
         startDate: parseISODate(start),
         dueDate: parseISODate(p.dueDate ?? null),
+        ...(rule ? { repeat: rule, repeatCount: count, seriesName: baseName, nextRunDate: parseISODate(nextRun) } : {}),
       },
     });
     if (template) {
@@ -78,4 +93,88 @@ export async function createProjectFromTemplate(p: {
     }
     return project;
   });
+}
+
+/**
+ * Daily: starts the next project of every recurring series that's due (one
+ * per series per run). The new project takes over the schedule, so stopping
+ * a series means clearing the rule on its latest project.
+ */
+export async function startDueRecurringProjects(today = todayISO()) {
+  const due = await db.project.findMany({
+    where: { repeat: { not: Prisma.DbNull }, nextRunDate: { lte: parseISODate(today)! }, client: { status: { not: "INACTIVE" } } },
+    include: { tasks: { where: { parentId: null }, include: { subtasks: true } } },
+  });
+  const created: string[] = [];
+  for (const prev of due) {
+    const rule = parseRule(prev.repeat);
+    const start = prev.nextRunDate!.toISOString().slice(0, 10);
+    // Claim it first so a repeated run can't start the same period twice.
+    const { count } = await db.project.updateMany({ where: { id: prev.id, nextRunDate: prev.nextRunDate }, data: { repeat: Prisma.DbNull, nextRunDate: null } });
+    if (!count || !rule) continue;
+    try {
+      const next = await createProjectFromTemplate({
+        clientId: prev.clientId,
+        name: prev.seriesName ?? prev.name,
+        description: prev.description,
+        templateId: prev.templateId,
+        ownerId: prev.ownerId,
+        createdById: null,
+        startDate: start,
+        repeat: rule,
+        repeatCount: prev.repeatCount + 1,
+      });
+      // Without a template, repeat the previous project's own tasks.
+      if (!prev.templateId && prev.tasks.length) await copyTasks(prev, next.id, start);
+      await notify([prev.ownerId], "system", { title: `New project started: ${next.name}`, body: "Created from its repeat schedule.", link: `/clients/${prev.clientId}?project=${next.id}` });
+      created.push(next.id);
+    } catch (err) {
+      // Put the schedule back so tomorrow's run tries again.
+      await db.project.update({ where: { id: prev.id }, data: { repeat: rule, nextRunDate: prev.nextRunDate } });
+      console.error(`[projects] couldn't start the next "${prev.name}":`, err);
+    }
+  }
+  return created;
+}
+
+type WithTasks = Prisma.ProjectGetPayload<{ include: { tasks: { include: { subtasks: true } } } }>;
+
+async function copyTasks(prev: WithTasks, projectId: string, start: string) {
+  const prevStart = prev.startDate?.toISOString().slice(0, 10) ?? start;
+  const delta = Math.round((parseISODate(start)!.getTime() - parseISODate(prevStart)!.getTime()) / 86_400_000);
+  const shift = (d: Date | null) => (d ? parseISODate(addDays(d.toISOString().slice(0, 10), delta)) : null);
+  for (const t of prev.tasks) {
+    const task = await db.task.create({
+      data: {
+        title: t.title,
+        description: t.description,
+        clientId: t.clientId,
+        projectId,
+        assigneeId: t.assigneeId,
+        reviewerId: t.reviewerId,
+        priority: t.priority,
+        estimateMinutes: t.estimateMinutes,
+        resourceId: t.resourceId,
+        startDate: shift(t.startDate),
+        dueDate: shift(t.dueDate),
+        position: t.position,
+      },
+    });
+    if (t.subtasks.length) {
+      await db.task.createMany({
+        data: t.subtasks.map((st) => ({
+          title: st.title,
+          clientId: st.clientId,
+          projectId,
+          parentId: task.id,
+          assigneeId: st.assigneeId,
+          priority: st.priority,
+          estimateMinutes: st.estimateMinutes,
+          resourceId: st.resourceId,
+          dueDate: shift(st.dueDate),
+          position: st.position,
+        })),
+      });
+    }
+  }
 }

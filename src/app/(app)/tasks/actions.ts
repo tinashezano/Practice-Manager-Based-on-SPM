@@ -1,9 +1,10 @@
 "use server";
 
-import { Priority, Recurrence, TaskStatus } from "@prisma/client";
+import { Prisma, Priority, TaskStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { parseISODate } from "@/lib/dates";
+import { repeatSchema } from "@/lib/recurrence";
 import { db } from "@/lib/db";
 import { emitEvent } from "@/lib/events";
 import { taskHome } from "@/lib/task-meta";
@@ -111,7 +112,7 @@ const updateSchema = z
     startDate: dateField,
     dueDate: dateField,
     estimateMinutes: z.number().int().min(0).max(100_000).nullable(),
-    recurrence: z.nativeEnum(Recurrence),
+    repeat: repeatSchema.nullable(),
     resourceId: optionalId,
   })
   .partial();
@@ -141,9 +142,12 @@ export async function updateTask(id: string, patch: z.input<typeof updateSchema>
   const completedAt =
     data.status === undefined ? undefined : data.status === "DONE" ? (before.completedAt ?? new Date()) : null;
 
+  // Only top-level tasks repeat; "null" clears the rule.
+  const { repeat, ...fields } = data;
+  if (repeat && before.parentId) return { ok: false, error: "Subtasks repeat with their parent task" };
   const task = await db.task.update({
     where: { id },
-    data: { ...data, completedAt },
+    data: { ...fields, completedAt, ...(repeat === undefined ? {} : { repeat: repeat ?? Prisma.DbNull }) },
     include: { client: { select: { id: true, name: true } }, deal: { select: { id: true, name: true } } },
   });
   const where = taskHome(task).name;
