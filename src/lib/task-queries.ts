@@ -49,6 +49,7 @@ const rowFields = {
   projectId: true,
   assigneeId: true,
   repeat: true,
+  estimateMinutes: true,
 } as const;
 
 export const taskListSelect = {

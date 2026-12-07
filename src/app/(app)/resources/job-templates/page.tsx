@@ -8,6 +8,7 @@ import { requirePermission } from "@/lib/session";
 import { DeleteButton } from "@/components/delete-button";
 import { deleteJobTemplateAction } from "../../delete-actions";
 import { createTemplate } from "./actions";
+import { FillEstimatesButton } from "./fill-estimates";
 
 export const metadata = { title: "Job templates" };
 
@@ -27,6 +28,7 @@ export default async function TemplatesPage() {
           <Button>Create template</Button>
         </form>
       )}
+      {editor && <div className="mb-4"><FillEstimatesButton /></div>}
       <div className="grid gap-3 md:grid-cols-2">
         {templates.map((t) => {
           const top = t.tasks.filter((x) => !x.parentId).length;

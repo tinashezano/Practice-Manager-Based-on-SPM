@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { deleteTask, updateTask } from "@/app/(app)/tasks/actions";
 import { DeleteButton } from "@/components/delete-button";
 import { Avatar } from "@/components/avatar";
+import { formatMinutes } from "@/lib/time-format";
 import { describeRule, parseRule } from "@/lib/recurrence";
 import type { TaskRow } from "@/lib/task-queries";
 import { taskHome } from "@/lib/task-meta";
@@ -68,7 +69,7 @@ function Row({ task, depth, expanded, onExpand }: { task: TaskRow | TaskRow["sub
       // The whole row opens the task; its own buttons and links keep working.
       onClick={(e) => !(e.target as HTMLElement).closest("button, a, input, select, textarea, label, [role=dialog]") && go({ task: task.id })}
       className={clsx(
-        "group grid cursor-pointer grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2 last:border-0 sm:grid-cols-[1fr_130px_90px_100px_32px_28px]",
+        "group grid cursor-pointer grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2 last:border-0 sm:grid-cols-[1fr_130px_90px_64px_100px_32px_28px]",
         selected ? "bg-brand-soft" : "hover:bg-background",
       )}
     >
@@ -92,6 +93,7 @@ function Row({ task, depth, expanded, onExpand }: { task: TaskRow | TaskRow["sub
       </div>
       <div className="hidden sm:block"><StatusBadge status={task.status} /></div>
       <div className="hidden sm:block"><DueDate date={task.dueDate} done={done} /></div>
+      <div className="hidden text-xs tabular-nums text-muted sm:block" title="Estimate">{task.estimateMinutes ? formatMinutes(task.estimateMinutes) : ""}</div>
       <div className="hidden truncate text-xs text-muted sm:block">{task.assignee?.name.split(" ")[0] ?? "Unassigned"}</div>
       <Avatar user={task.assignee} />
       <span className="opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
@@ -185,6 +187,8 @@ export function TaskList({ tasks, showClients = true, emptyText = "No tasks matc
                 const key = projectKey(g, p);
                 const shut = !!collapsed[key];
                 const openHere = p.tasks.filter((t) => t.status !== "DONE").length;
+                // Hours still to do: open tasks and their open subtasks.
+                const left = p.tasks.reduce((n, t) => n + (t.status !== "DONE" ? (t.estimateMinutes ?? 0) + t.subtasks.reduce((k, s) => k + (s.status !== "DONE" ? (s.estimateMinutes ?? 0) : 0), 0) : 0), 0);
                 return (
                   <div key={p.id ?? "none"}>
                     <button
@@ -194,7 +198,7 @@ export function TaskList({ tasks, showClients = true, emptyText = "No tasks matc
                     >
                       {shut ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
                       <FolderKanban size={13} /> <span className="text-foreground/80">{p.name}</span>
-                      <span className="font-normal">{openHere} open{openHere !== p.tasks.length && ` of ${p.tasks.length}`}</span>
+                      <span className="font-normal">{openHere} open{openHere !== p.tasks.length && ` of ${p.tasks.length}`}{left > 0 && ` · ${formatMinutes(left)} to do`}</span>
                     </button>
                     {!shut && (
                       <>

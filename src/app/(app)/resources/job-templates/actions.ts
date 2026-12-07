@@ -127,3 +127,27 @@ export async function deleteTemplateTask(id: string): Promise<Result> {
   const t = await db.templateTask.delete({ where: { id } });
   return done(t.templateId);
 }
+
+/**
+ * Fills in suggested hours (src/lib/estimate-rules.ts) wherever there's no
+ * estimate yet: job-template tasks and open project tasks/subtasks. Never
+ * changes an estimate someone entered.
+ */
+export async function fillSuggestedEstimates(): Promise<{ tasks: number; templates: number }> {
+  await requirePermission("resources.edit");
+  const { suggestEstimate } = await import("@/lib/estimate-rules");
+  const tplTasks = await db.templateTask.findMany({ where: { estimateMinutes: null }, select: { id: true, title: true, template: { select: { name: true, namePattern: true } } } });
+  const tasks = await db.task.findMany({ where: { estimateMinutes: null, status: { not: "DONE" }, projectId: { not: null } }, select: { id: true, title: true, project: { select: { name: true } } } });
+  let templates = 0;
+  let filled = 0;
+  for (const t of tplTasks) {
+    const m = suggestEstimate([t.template.name, t.template.namePattern], t.title);
+    if (m) templates += (await db.templateTask.updateMany({ where: { id: t.id, estimateMinutes: null }, data: { estimateMinutes: m } })).count;
+  }
+  for (const t of tasks) {
+    const m = suggestEstimate([t.project?.name], t.title);
+    if (m) filled += (await db.task.updateMany({ where: { id: t.id, estimateMinutes: null }, data: { estimateMinutes: m } })).count;
+  }
+  revalidatePath("/", "layout");
+  return { tasks: filled, templates };
+}
