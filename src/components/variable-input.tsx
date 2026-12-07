@@ -10,10 +10,12 @@ import { NAME_VARIABLES, hasVariables, renderName, type NameContext } from "@/li
  * task's due date). Saves on blur through `onCommit`; with `name`, it's also
  * posted with its form.
  */
-export function VariableInput({ defaultValue, onCommit, preview, name, placeholder, disabled, className = "", inputClassName = "", compact = false, allowEmpty = false, ariaLabel }: {
+export function VariableInput({ defaultValue, onCommit, preview, name, placeholder, disabled, className = "", inputClassName = "", compact = false, allowEmpty = false, ariaLabel, menuContext }: {
   defaultValue: string;
   onCommit?: (value: string) => void;
   preview?: NameContext | null;
+  /** Shows each variable's value in the menu (e.g. for this client) without the preview line. */
+  menuContext?: NameContext | null;
   name?: string;
   placeholder?: string;
   disabled?: boolean;
@@ -88,11 +90,11 @@ export function VariableInput({ defaultValue, onCommit, preview, name, placehold
       </div>
       {!compact && shown && <p className="mt-1 truncate px-1 text-xs text-muted">Shows as: <span className="font-medium text-foreground">{shown}</span></p>}
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-50 mt-1 max-h-80 w-72 overflow-y-auto rounded-xl border border-border bg-white p-1.5 shadow-xl">
+        <div role="menu" className="absolute right-0 top-full z-50 mt-1 max-h-80 w-[min(26rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-white p-1.5 shadow-xl">
           {NAME_VARIABLES.map((v) => (
             <button key={v.key} type="button" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(v.key)} className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-background">
               <span>{v.label}</span>
-              {preview && <span className="truncate text-xs text-muted">{renderName(`{{${v.key}}}`, preview)}</span>}
+              {(preview ?? menuContext) && <span className="shrink-0 text-xs text-muted">{renderName(`{{${v.key}}}`, (preview ?? menuContext)!)}</span>}
             </button>
           ))}
           <p className="border-t border-border px-2.5 pb-1 pt-2 text-[11px] text-muted">Variables fill in from the date. Unknown ones are left as typed.</p>

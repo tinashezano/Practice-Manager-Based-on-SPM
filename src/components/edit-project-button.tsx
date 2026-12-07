@@ -142,6 +142,7 @@ function EditProjectDialog({ project, staff, onClose }: { project: EditableProje
                 onCommit={(p) => set("namePattern", p)}
                 allowEmpty
                 preview={null}
+                menuContext={{ date: project.nextRunDate ?? v.startDate, covers: project.covers, yearEndMonth: project.yearEndMonth, client: project.clientName }}
                 placeholder={`${v.name} – {{month_name}} {{year}}`}
                 ariaLabel="Name for future projects"
                 className="mt-1"

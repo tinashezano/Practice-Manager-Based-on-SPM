@@ -89,6 +89,7 @@ export function NewProjectForm({
           onCommit={setTyped}
           allowEmpty
           preview={null}
+          menuContext={{ date: start, covers: template?.covers, yearEndMonth, client: clientName }}
           placeholder={template ? template.namePattern || template.name : "e.g. Bookkeeping {{month_name}} {{year}}"}
           ariaLabel="Project name"
           className="mt-1"

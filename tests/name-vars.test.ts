@@ -45,7 +45,9 @@ describe("dynamic names", () => {
     // June year-end: year Jul 2026 – Jun 2027 → 31 Dec 2026 (Thu) and 30 Jun 2027 (Wed).
     expect(renderName(both, { date: "2026-07-01", yearEndMonth: 6 })).toBe("IRP6 31 Dec 2026 / 30 Jun 2027");
     expect(renderName(both, { date: "2027-06-30", yearEndMonth: 6 })).toBe("IRP6 31 Dec 2026 / 30 Jun 2027");
-    // December year-end 2026: 30 Jun 2026 (Tue) and 31 Dec 2026 (Thu).
+    // December year-end (e.g. Botlhale AI): a project in December 2026 → 30 Jun 2026 and 31 Dec 2026.
+    expect(renderName(both, { date: "2026-12-07", yearEndMonth: 12 })).toBe("IRP6 30 Jun 2026 / 31 Dec 2026");
+    expect(renderName(both, { date: "2027-01-04", yearEndMonth: 12 })).toBe("IRP6 30 Jun 2027 / 31 Dec 2027");
     expect(renderName(both, { date: "2026-03-10", yearEndMonth: 12 })).toBe("IRP6 30 Jun 2026 / 31 Dec 2026");
     // September year-end: Oct 2026 – Sep 2027 → 31 Mar 2027 (Wed), 30 Sep 2027 (Thu).
     expect(renderName(both, { date: "2026-10-01", yearEndMonth: 9 })).toBe("IRP6 31 Mar 2027 / 30 Sep 2027");
