@@ -79,6 +79,30 @@ export function vatPeriod(iso: string) {
   return { label: `${short(end - 1)}–${short(end)} ${y}`, end: `${MONTHS[end - 1]} ${y}` };
 }
 
+/** Moves a Saturday or Sunday back to the Friday before (SARS: pay by the last business day). */
+function lastBusinessDay(iso: string) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  const back = d.getUTCDay() === 6 ? 1 : d.getUTCDay() === 0 ? 2 : 0;
+  d.setUTCDate(d.getUTCDate() - back);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Provisional tax due dates for the SA tax year (1 March – end of February)
+ * containing a date: the first within six months (31 August), the second on
+ * the tax year's last day (28/29 February). Weekends move to the Friday before,
+ * e.g. the 2027 tax year: 31 Aug 2026 and 26 Feb 2027.
+ */
+export function provisionalDates(iso: string) {
+  const [y, m] = iso.split("-").map(Number) as [number, number];
+  const taxYear = m >= 3 ? y + 1 : y;
+  const febEnd = new Date(Date.UTC(taxYear, 2, 0)).getUTCDate();
+  return {
+    first: lastBusinessDay(`${taxYear - 1}-08-31`),
+    second: lastBusinessDay(`${taxYear}-02-${febEnd}`),
+  };
+}
+
 /** The values for a context (after "covers" is applied). */
 export function nameValues(ctx: NameContext): Record<string, string> {
   const date = coveredDate(ctx.date, ctx.covers);
@@ -96,6 +120,8 @@ export function nameValues(ctx: NameContext): Record<string, string> {
     year_minus_1: String(y - 1),
     quarter: `Q${Math.ceil(m / 3)}`,
     week_number: String(isoWeek(date).week),
+    provisional_1_due: formatPattern(provisionalDates(date).first, "D MMM YYYY"),
+    provisional_2_due: formatPattern(provisionalDates(date).second, "D MMM YYYY"),
     vat_period: vatPeriod(date).label,
     vat_period_end: vatPeriod(date).end,
     vat_period_minus_1: vatPeriod(shiftMonths(date, -2)).label,
@@ -138,6 +164,8 @@ export const NAME_VARIABLES: { key: string; label: string }[] = [
   { key: "vat_period_minus_1", label: "Previous VAT period (Mar–Apr 2026)" },
   { key: "fy", label: "Client's financial year" },
   { key: "tax_year", label: "SA tax year (Mar–Feb)" },
+  { key: "provisional_1_due", label: "Provisional tax 1st payment due (31 Aug 2026)" },
+  { key: "provisional_2_due", label: "Provisional tax 2nd payment due (26 Feb 2027)" },
   { key: "month_name_minus_1", label: "Previous month (May)" },
   { key: "month_year_minus_1", label: "Previous month + year (May 2026)" },
   { key: "year_minus_1", label: "Previous year (2025)" },

@@ -31,6 +31,15 @@ describe("dynamic names", () => {
     expect(renderName("ITR {{tax_year}}", { date: "2026-03-01" })).toBe("ITR 2027");
   });
 
+  it("fills provisional tax due dates for the tax year, moving weekends to Friday", () => {
+    const both = "IRP6 {{provisional_1_due}} / {{provisional_2_due}}";
+    expect(renderName(both, { date: "2026-03-01" })).toBe("IRP6 31 Aug 2026 / 26 Feb 2027");
+    expect(renderName(both, { date: "2027-02-15" })).toBe("IRP6 31 Aug 2026 / 26 Feb 2027");
+    expect(renderName(both, { date: "2027-06-01" })).toBe("IRP6 31 Aug 2027 / 29 Feb 2028");
+    // 31 Aug 2025 was a Sunday.
+    expect(renderName(both, { date: "2025-05-01" })).toBe("IRP6 29 Aug 2025 / 27 Feb 2026");
+  });
+
   it("fills two-monthly VAT periods ending Feb, Apr, Jun, Aug, Oct, Dec", () => {
     expect(renderName("VAT201 {{vat_period}}", { date: "2026-05-15" })).toBe("VAT201 May–Jun 2026");
     expect(renderName("VAT201 {{vat_period}}", { date: "2026-06-30" })).toBe("VAT201 May–Jun 2026");
