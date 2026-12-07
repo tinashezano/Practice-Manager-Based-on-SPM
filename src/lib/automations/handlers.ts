@@ -12,6 +12,7 @@ import { DEFAULT_WELCOME, getFirmSettings, proposalNumber } from "@/lib/firm";
 import { formatRand } from "@/lib/money";
 import { createPlan, createSubscription } from "@/lib/paystack";
 import { catchUpRecurringProjects, createProjectFromTemplate } from "@/lib/projects";
+import { createBackup } from "@/lib/backup";
 import { finalizeIfComplete, totalsOf } from "@/lib/proposals";
 import { enqueue } from "@/lib/jobs";
 import { notify } from "@/lib/notify";
@@ -424,6 +425,8 @@ async function paystackSubscribe(payload: Payload) {
 
 /** Runs once a day (06:00 SAST) and schedules the next run. */
 async function dailyJob() {
+  // A copy of everything first (Settings → Backups); a failure doesn't stop the rest.
+  await createBackup(db, "daily").catch((err) => console.error("[backup] daily backup failed:", err));
   const today = parseISODate(todayISO())!;
   const due = await db.resource.findMany({ where: { status: "PUBLISHED", reviewDue: { lte: today }, reviewNotifiedAt: null } });
   for (const r of due) {

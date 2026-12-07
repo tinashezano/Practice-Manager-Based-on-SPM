@@ -1,7 +1,7 @@
 import {
   BarChart3, Bell, BookOpen, Briefcase, CalendarClock, CalendarDays, ClipboardCheck, Clock,
   FileSignature, FolderKanban, GraduationCap, Handshake, Home, KanbanSquare, Layers, ListChecks,
-  LayoutTemplate, Package, Plug, Radar, Receipt, Users, UserCog, Workflow, type LucideIcon,
+  LayoutTemplate, Package, Plug, Radar, Receipt, ShieldCheck, Users, UserCog, Workflow, type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "@/lib/permissions";
 
@@ -80,6 +80,7 @@ export const NAV: NavSection[] = [
       { label: "Automations", href: "/settings/automations", icon: Workflow, permission: "settings.manage", phase: 2, description: "The workflow rules that create records, tasks and emails automatically." },
       { label: "Proposals & Billing", href: "/settings/billing", icon: Receipt, permission: "settings.manage", phase: 3, description: "Firm details, VAT, proposal terms, welcome pack and Paystack." },
       { label: "Integrations", href: "/settings/integrations", icon: Plug, permission: "settings.manage", phase: 2, description: "Google Workspace, DocuSign, Paystack and QuickBooks connections." },
+      { label: "Backups", href: "/settings/backups", icon: ShieldCheck, permission: "settings.manage", phase: 0, description: "Automatic copies of all your data, taken before every update and daily." },
     ],
   },
 ];

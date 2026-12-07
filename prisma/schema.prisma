@@ -1027,3 +1027,17 @@ model LibraryBlock {
   createdById String?
   createdAt   DateTime @default(now())
 }
+
+// A snapshot of every record (all tables except stored file contents and the
+// job queue), gzipped JSON. Taken before each deploy's migrations and daily;
+// the latest 14 are kept. Directors download them from Settings → Backups.
+model Backup {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  // "deploy", "daily" or "manual"
+  reason    String
+  sizeBytes Int
+  // Rows per table, e.g. {"Client": 42, "Task": 1310}
+  counts    Json
+  data      Bytes
+}
