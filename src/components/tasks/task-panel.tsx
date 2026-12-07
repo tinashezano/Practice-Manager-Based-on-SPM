@@ -4,7 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookOpen, ChevronRight, Paperclip, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { addComment, attachFiles, deleteTask, removeAttachment, updateTask } from "@/app/(app)/tasks/actions";
 import { Avatar } from "@/components/avatar";
 import { Button, inputClass } from "@/components/ui";
@@ -111,10 +111,10 @@ export function TaskPanel({
             </select>
           </Field>
           <Field label="Start date">
-            <input type="date" defaultValue={toISODate(task.startDate)} disabled={disabled} onChange={(e) => save({ startDate: e.target.value || null })} className={fieldClass} />
+            <DateInput value={toISODate(task.startDate)} disabled={disabled} onSave={(v) => save({ startDate: v })} className={fieldClass} />
           </Field>
           <Field label="Due date">
-            <input type="date" defaultValue={toISODate(task.dueDate)} disabled={disabled} onChange={(e) => save({ dueDate: e.target.value || null })} className={fieldClass} />
+            <DateInput value={toISODate(task.dueDate)} disabled={disabled} onSave={(v) => save({ dueDate: v })} className={fieldClass} />
           </Field>
           <Field label="Estimate (h)">
             <input
@@ -309,5 +309,31 @@ export function TaskPanel({
         )}
       </div>
     </aside>
+  );
+}
+
+/**
+ * A date field that saves once per real change: straight away for a full date
+ * (picked from the calendar or typed, year 1900–2199), and on leaving the
+ * field for anything else, e.g. clearing it. Typing a year digit by digit
+ * doesn't save "0002", "0020"… along the way (a parent's subtasks move with it).
+ */
+function DateInput({ value, disabled, onSave, className }: { value: string; disabled?: boolean; onSave: (v: string | null) => void; className?: string }) {
+  const saved = useRef(value);
+  useEffect(() => { saved.current = value; }, [value]);
+  const commit = (v: string) => {
+    if (v === saved.current) return;
+    saved.current = v;
+    onSave(v || null);
+  };
+  return (
+    <input
+      type="date"
+      defaultValue={value}
+      disabled={disabled}
+      onChange={(e) => /^(19|2[01])\d{2}-/.test(e.target.value) && commit(e.target.value)}
+      onBlur={(e) => commit(e.target.value)}
+      className={className}
+    />
   );
 }

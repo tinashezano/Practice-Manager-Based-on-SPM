@@ -3,7 +3,7 @@
 import { Prisma, Priority, TaskStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { parseISODate } from "@/lib/dates";
+import { addDays, daysBetween, parseISODate, toISODate } from "@/lib/dates";
 import { repeatSchema } from "@/lib/recurrence";
 import { db } from "@/lib/db";
 import { emitEvent } from "@/lib/events";
@@ -157,6 +157,12 @@ export async function updateTask(id: string, patch: z.input<typeof updateSchema>
     await db.task.updateMany({ where: { parentId: id }, data: { projectId: data.projectId } });
   }
 
+  // Changing a parent's start or due date moves its open subtasks with it.
+  if (!task.parentId) {
+    await moveSubtaskDates(id, "startDate", before.startDate, data.startDate);
+    await moveSubtaskDates(id, "dueDate", before.dueDate, data.dueDate);
+  }
+
   const link = `/tasks?task=${task.id}`;
   if (data.assigneeId && data.assigneeId !== before.assigneeId) {
     await notify([data.assigneeId], actor.id, { title: `${actor.name} assigned you "${task.title}"`, body: where, link });
@@ -179,6 +185,23 @@ export async function updateTask(id: string, patch: z.input<typeof updateSchema>
 
   revalidatePath("/", "layout");
   return { ok: true, id };
+}
+
+/**
+ * Moves a parent's open subtasks when its start or due date changes: each one
+ * shifts by the same number of days (so staggered subtasks stay staggered),
+ * subtasks without that date take the parent's new one, and clearing the
+ * parent's date clears theirs. Completed subtasks keep their dates.
+ */
+async function moveSubtaskDates(parentId: string, field: "startDate" | "dueDate", before: Date | null, after: Date | null | undefined) {
+  if (after === undefined || (before?.getTime() ?? null) === (after?.getTime() ?? null)) return;
+  const subtasks = await db.task.findMany({ where: { parentId, status: { not: "DONE" } }, select: { id: true, startDate: true, dueDate: true } });
+  const shift = before && after ? daysBetween(toISODate(before)!, toISODate(after)!) : null;
+  for (const sub of subtasks) {
+    const current = sub[field];
+    const next = !after ? null : current && shift !== null ? parseISODate(addDays(toISODate(current)!, shift)) : after;
+    await db.task.update({ where: { id: sub.id }, data: { [field]: next } });
+  }
 }
 
 export async function deleteTask(id: string): Promise<Result> {
