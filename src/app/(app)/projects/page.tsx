@@ -2,11 +2,13 @@ import Link from "next/link";
 import type { Prisma, ProjectStatus } from "@prisma/client";
 import { Avatar } from "@/components/avatar";
 import { Badge, Button, Card, PageHeader, inputBase } from "@/components/ui";
-import { formatDate, parseISODate, todayISO } from "@/lib/dates";
+import { formatDate, parseISODate, toISODate, todayISO } from "@/lib/dates";
+import { parseRule } from "@/lib/recurrence";
 import { db } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { requirePermission } from "@/lib/session";
 import { DeleteButton } from "@/components/delete-button";
+import { EditProjectButton } from "@/components/edit-project-button";
 import { ListMore, pageLimit } from "@/components/list-more";
 import { deleteProjectAction } from "../delete-actions";
 import { PROJECT_STATUS_META } from "@/lib/task-meta";
@@ -16,6 +18,7 @@ export const metadata = { title: "Projects" };
 export default async function ProjectsPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; limit?: string }> }) {
   const user = await requirePermission("tasks.work");
   const canDelete = can(user.role, "tasks.manageAll");
+  const canEdit = can(user.role, "clients.manage");
   const { status, q, limit: limitParam } = await searchParams;
   const limit = pageLimit(limitParam);
   const statusFilter = status && status in PROJECT_STATUS_META ? (status as ProjectStatus) : status === "all" ? undefined : "ACTIVE";
@@ -25,14 +28,15 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     ...(statusFilter ? { status: statusFilter } : {}),
     ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { client: { name: { contains: q, mode: "insensitive" } } }] } : {}),
   };
-  const [projects, total] = await Promise.all([
+  const [projects, total, staff] = await Promise.all([
     db.project.findMany({
       where,
-      include: { client: { select: { id: true, name: true } }, owner: { select: { id: true, name: true } } },
+      include: { client: { select: { id: true, name: true, yearEndMonth: true } }, owner: { select: { id: true, name: true } } },
       orderBy: [{ client: { name: "asc" } }, { name: "asc" }],
       take: limit,
     }),
     db.project.count({ where }),
+    canEdit ? db.user.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
   ]);
   const ids = projects.map((p) => p.id);
   const [byStatus, overdue] = await Promise.all([
@@ -63,7 +67,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               <th className="px-3 py-3 font-medium">Overdue</th>
               <th className="px-3 py-3 font-medium">Due</th>
               <th className="px-3 py-3 font-medium">Owner</th>
-              <th className="w-10 px-3 py-3" />
+              <th className="w-20 px-3 py-3" />
             </tr>
           </thead>
           <tbody>
@@ -86,7 +90,27 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="px-3 py-3">{overdueBy.get(p.id) ? <span className="font-medium text-danger">{overdueBy.get(p.id)}</span> : <span className="text-muted">0</span>}</td>
                   <td className="px-3 py-3 text-muted">{p.dueDate ? formatDate(p.dueDate) : "—"}</td>
                   <td className="px-3 py-3"><Avatar user={p.owner} /></td>
-                  <td className="px-3 py-3 text-right">
+                  <td className="whitespace-nowrap px-3 py-3 text-right">
+                    {canEdit && (
+                      <EditProjectButton
+                        staff={staff}
+                        project={{
+                          id: p.id,
+                          name: p.name,
+                          description: p.description,
+                          ownerId: p.ownerId,
+                          status: p.status,
+                          startDate: toISODate(p.startDate ?? p.createdAt),
+                          dueDate: p.dueDate ? toISODate(p.dueDate) : null,
+                          repeat: parseRule(p.repeat),
+                          namePattern: p.namePattern,
+                          covers: p.covers,
+                          nextRunDate: p.nextRunDate ? toISODate(p.nextRunDate) : null,
+                          clientName: p.client.name,
+                          yearEndMonth: p.client.yearEndMonth,
+                        }}
+                      />
+                    )}
                     {canDelete && <DeleteButton variant="icon" label={`Delete project ${p.name}`} action={deleteProjectAction.bind(null, p.id)} confirm={`Delete the project "${p.name}" (${p.client.name}) and all its tasks? Time already logged is kept.`} />}
                   </td>
                 </tr>

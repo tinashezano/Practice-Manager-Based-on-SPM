@@ -7,12 +7,13 @@ import { progress as onboardingProgress } from "@/lib/onboarding";
 import { Avatar } from "@/components/avatar";
 import { TaskWorkspace, type TaskSearchParams } from "@/components/tasks/task-workspace";
 import { Badge, Button, Card } from "@/components/ui";
-import { formatDate } from "@/lib/dates";
+import { formatDate, toISODate } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { describeRule, parseRule } from "@/lib/recurrence";
 import { requirePermission } from "@/lib/session";
 import { DeleteButton } from "@/components/delete-button";
+import { EditProjectButton } from "@/components/edit-project-button";
 import { deleteClientAction, deleteProjectAction } from "../../delete-actions";
 import { CLIENT_STATUS_META, ENTITY_LABELS, PROJECT_STATUS_META } from "@/lib/task-meta";
 import { removeContact, setProjectStatus, stopProjectRepeat } from "../actions";
@@ -182,8 +183,27 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
                           {s === "ACTIVE" ? "Reopen" : s === "ON_HOLD" ? "Put on hold" : "Complete"}
                         </button>
                       ))}
+                      <span className="ml-auto" />
+                      <EditProjectButton
+                        staff={staff}
+                        project={{
+                          id: p.id,
+                          name: p.name,
+                          description: p.description,
+                          ownerId: p.ownerId,
+                          status: p.status,
+                          startDate: toISODate(p.startDate ?? p.createdAt),
+                          dueDate: p.dueDate ? toISODate(p.dueDate) : null,
+                          repeat: parseRule(p.repeat),
+                          namePattern: p.namePattern,
+                          covers: p.covers,
+                          nextRunDate: p.nextRunDate ? toISODate(p.nextRunDate) : null,
+                          clientName: client.name,
+                          yearEndMonth: client.yearEndMonth,
+                        }}
+                      />
                       {can(user.role, "tasks.manageAll") && (
-                        <span className="ml-auto">
+                        <span>
                           <DeleteButton variant="icon" label={`Delete project ${p.name}`} action={deleteProjectAction.bind(null, p.id)} redirectTo={`/clients/${id}`} confirm={`Delete the project "${p.name}" and all its tasks? Time already logged is kept.`} />
                         </span>
                       )}

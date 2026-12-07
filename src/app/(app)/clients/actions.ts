@@ -4,9 +4,10 @@ import { ClientStatus, EntityType, Prisma, ProjectStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { todayISO } from "@/lib/dates";
+import { parseISODate, toISODate, todayISO } from "@/lib/dates";
 import { createProjectFromTemplate } from "@/lib/projects";
-import { repeatSchema } from "@/lib/recurrence";
+import { defaultPeriodPattern } from "@/lib/name-vars";
+import { nextInSeries, periodLabel, repeatSchema } from "@/lib/recurrence";
 import { db } from "@/lib/db";
 import { emitEvent } from "@/lib/events";
 import { notify } from "@/lib/notify";
@@ -128,6 +129,68 @@ export async function createProject(_: FormState, formData: FormData): Promise<F
   await notify([owner], actor.id, { title: `New project assigned to you: ${project.name}`, link: `/clients/${clientId}?project=${project.id}` });
   revalidatePath("/", "layout");
   return {};
+}
+
+const editProjectSchema = z.object({
+  projectId: z.string(),
+  name: z.string().trim().min(2, "Give the project a name").max(200),
+  description: z.string().trim().max(5000).nullable(),
+  ownerId: z.string().nullable(),
+  status: z.nativeEnum(ProjectStatus),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a start date"),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  repeat: repeatSchema.refine((r) => r.freq !== "afterDays", { message: "Projects repeat on a schedule" }).nullable(),
+  /** Name for the next projects in a recurring series ({{variables}} allowed). */
+  namePattern: z.string().trim().max(200).nullable(),
+  reassignTasks: z.boolean(),
+});
+
+/** Edits a project: details, owner (optionally handing over its open tasks) and repeat schedule. */
+export async function updateProject(input: z.input<typeof editProjectSchema>): Promise<{ ok: true } | { ok: false; error: string }> {
+  const actor = await requirePermission("clients.manage");
+  const parsed = editProjectSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]!.message };
+  const d = parsed.data;
+  const before = await db.project.findUnique({ where: { id: d.projectId } });
+  if (!before) return { ok: false, error: "Project not found" };
+  if (d.dueDate && d.dueDate < d.startDate) return { ok: false, error: "The due date can't be before the start date" };
+  if (d.ownerId && !(await db.user.findFirst({ where: { id: d.ownerId, active: true } }))) return { ok: false, error: "Choose an active team member as owner" };
+
+  // Repeat: keep the next start unless the schedule or start changed; never schedule one in the past.
+  let repeatData: Prisma.ProjectUpdateInput = { repeat: Prisma.DbNull, nextRunDate: null };
+  if (d.repeat) {
+    const sameRule = JSON.stringify(d.repeat) === JSON.stringify(before.repeat) && toISODate(before.startDate) === d.startDate;
+    let next = sameRule && before.nextRunDate ? toISODate(before.nextRunDate) : nextInSeries(d.repeat, d.startDate, before.repeatCount, todayISO());
+    while (next && !sameRule && periodLabel(d.repeat, next) === periodLabel(d.repeat, d.startDate)) next = nextInSeries(d.repeat, next, before.repeatCount);
+    const pattern = d.namePattern || before.namePattern || `${d.name} – ${defaultPeriodPattern(d.repeat.freq)}`;
+    repeatData = { repeat: d.repeat, nextRunDate: parseISODate(next), namePattern: pattern };
+  }
+
+  await db.project.update({
+    where: { id: d.projectId },
+    data: {
+      name: d.name,
+      description: d.description || null,
+      owner: d.ownerId ? { connect: { id: d.ownerId } } : { disconnect: true },
+      status: d.status,
+      startDate: parseISODate(d.startDate),
+      dueDate: parseISODate(d.dueDate),
+      ...repeatData,
+    },
+  });
+
+  if (d.ownerId && d.ownerId !== before.ownerId) {
+    if (d.reassignTasks) {
+      // Open tasks the previous owner had (or nobody had) on this project move to the new owner.
+      await db.task.updateMany({
+        where: { projectId: d.projectId, status: { not: "DONE" }, OR: [{ assigneeId: before.ownerId }, { assigneeId: null }] },
+        data: { assigneeId: d.ownerId },
+      });
+    }
+    await notify([d.ownerId], actor.id, { title: `You now own the project ${d.name}`, link: `/clients/${before.clientId}?project=${d.projectId}` });
+  }
+  revalidatePath("/", "layout");
+  return { ok: true };
 }
 
 /** Stops a recurring project's series: no further projects are created. */
