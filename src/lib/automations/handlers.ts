@@ -11,7 +11,7 @@ import { onStepTaskCompleted } from "@/lib/staff-onboarding";
 import { DEFAULT_WELCOME, getFirmSettings, proposalNumber } from "@/lib/firm";
 import { formatRand } from "@/lib/money";
 import { createPlan, createSubscription } from "@/lib/paystack";
-import { createProjectFromTemplate, startDueRecurringProjects } from "@/lib/projects";
+import { catchUpRecurringProjects, createProjectFromTemplate } from "@/lib/projects";
 import { finalizeIfComplete, totalsOf } from "@/lib/proposals";
 import { enqueue } from "@/lib/jobs";
 import { notify } from "@/lib/notify";
@@ -431,7 +431,7 @@ async function dailyJob() {
     await notify([r.ownerId, ...directors.map((d) => d.id)], "system", { title: `Time to review: ${r.title}`, body: "This SOP's review date has arrived.", link: `/resources/${r.id}` });
     await db.resource.update({ where: { id: r.id }, data: { reviewNotifiedAt: new Date() } });
   }
-  if ((await getAutomation("project.recurrence")).enabled) await startDueRecurringProjects();
+  await catchUpRecurringProjects();
   const reminders = await getAutomation("task.dueReminders");
   if (reminders.enabled) await sendDueReminders(reminders.config.daysAhead ?? 1);
   await scheduleNextDaily();

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { parseISODate, toISODate, todayISO } from "@/lib/dates";
-import { createProjectFromTemplate } from "@/lib/projects";
+import { catchUpRecurringProjects, createProjectFromTemplate } from "@/lib/projects";
 import { defaultPeriodPattern } from "@/lib/name-vars";
 import { nextInSeries, periodLabel, repeatSchema } from "@/lib/recurrence";
 import { db } from "@/lib/db";
@@ -127,6 +127,8 @@ export async function createProject(_: FormState, formData: FormData): Promise<F
   }
 
   await notify([owner], actor.id, { title: `New project assigned to you: ${project.name}`, link: `/clients/${clientId}?project=${project.id}` });
+  // A series started in the past gets its missed periods straight away.
+  if (parsed.data.repeat !== null) await catchUpRecurringProjects();
   revalidatePath("/", "layout");
   return {};
 }
@@ -156,11 +158,12 @@ export async function updateProject(input: z.input<typeof editProjectSchema>): P
   if (d.dueDate && d.dueDate < d.startDate) return { ok: false, error: "The due date can't be before the start date" };
   if (d.ownerId && !(await db.user.findFirst({ where: { id: d.ownerId, active: true } }))) return { ok: false, error: "Choose an active team member as owner" };
 
-  // Repeat: keep the next start unless the schedule or start changed; never schedule one in the past.
+  // Repeat: keep the next start unless the schedule or start changed. A next
+  // start that's already past is created as soon as this is saved.
   let repeatData: Prisma.ProjectUpdateInput = { repeat: Prisma.DbNull, nextRunDate: null };
   if (d.repeat) {
     const sameRule = JSON.stringify(d.repeat) === JSON.stringify(before.repeat) && toISODate(before.startDate) === d.startDate;
-    let next = sameRule && before.nextRunDate ? toISODate(before.nextRunDate) : nextInSeries(d.repeat, d.startDate, before.repeatCount, todayISO());
+    let next = sameRule && before.nextRunDate ? toISODate(before.nextRunDate) : nextInSeries(d.repeat, d.startDate, before.repeatCount);
     while (next && !sameRule && periodLabel(d.repeat, next) === periodLabel(d.repeat, d.startDate)) next = nextInSeries(d.repeat, next, before.repeatCount);
     const pattern = d.namePattern || before.namePattern || `${d.name} – ${defaultPeriodPattern(d.repeat.freq)}`;
     repeatData = { repeat: d.repeat, nextRunDate: parseISODate(next), namePattern: pattern };
@@ -189,6 +192,7 @@ export async function updateProject(input: z.input<typeof editProjectSchema>): P
     }
     await notify([d.ownerId], actor.id, { title: `You now own the project ${d.name}`, link: `/clients/${before.clientId}?project=${d.projectId}` });
   }
+  if (d.repeat) await catchUpRecurringProjects();
   revalidatePath("/", "layout");
   return { ok: true };
 }

@@ -9,7 +9,7 @@ import { RepeatPicker } from "@/components/repeat-picker";
 import { useAction } from "@/components/tasks/use-action";
 import { Button, inputClass } from "@/components/ui";
 import { VariableInput } from "@/components/variable-input";
-import { formatDate } from "@/lib/dates";
+import { formatDate, todayISO } from "@/lib/dates";
 import { renderName, type Covers } from "@/lib/name-vars";
 import type { RepeatRule } from "@/lib/recurrence";
 import { PROJECT_STATUS_META } from "@/lib/task-meta";
@@ -127,7 +127,11 @@ function EditProjectDialog({ project, staff, onClose }: { project: EditableProje
             <RepeatPicker value={v.repeat} anchor={v.startDate} allowAfterDays={false} onChange={(r) => set("repeat", r)} className="mt-1" />
             {!v.repeat && project.repeat && <span className="mt-1 block font-normal text-warning">Saving stops the series: no further projects will be created.</span>}
             {v.repeat && project.nextRunDate && JSON.stringify(v.repeat) === JSON.stringify(project.repeat) && v.startDate === project.startDate && (
-              <span className="mt-1 block font-normal">The next project starts {formatDate(project.nextRunDate, { day: "numeric", month: "long", year: "numeric" })}.</span>
+              <span className="mt-1 block font-normal">
+                {project.nextRunDate <= todayISO()
+                  ? `The next project (${formatDate(project.nextRunDate, { day: "numeric", month: "long", year: "numeric" })}) is overdue and will be created when you save.`
+                  : `The next project starts ${formatDate(project.nextRunDate, { day: "numeric", month: "long", year: "numeric" })}.`}
+              </span>
             )}
           </div>
           {v.repeat && (

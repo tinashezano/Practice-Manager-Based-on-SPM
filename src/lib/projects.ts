@@ -108,12 +108,40 @@ export async function createProjectFromTemplate(p: {
   });
 }
 
+/** Most missed periods filled for one series in one go (a year of monthly projects). */
+const MAX_CATCH_UP = 12;
+
 /**
- * Daily: starts the next project of every recurring series that's due (one
- * per series per run). The new project takes over the schedule, so stopping
- * a series means clearing the rule on its latest project.
+ * Starts the next project of every recurring series whose next period has
+ * begun, catching up on every missed period (Nov → Dec → …) up to today.
+ * The new project takes over the schedule, so stopping a series means
+ * clearing the rule on its latest project. Runs from the 06:00 job, when the
+ * app starts, and right after a project is created or edited.
  */
 export async function startDueRecurringProjects(today = todayISO()) {
+  const created: string[] = [];
+  for (let round = 0; round < MAX_CATCH_UP; round++) {
+    const batch = await startDueRound(today);
+    if (!batch.length) break;
+    created.push(...batch);
+  }
+  return created;
+}
+
+/** Runs the catch-up if the "Start the next project" automation is on. Never throws. */
+export async function catchUpRecurringProjects() {
+  try {
+    const { getAutomation } = await import("@/lib/automations/settings");
+    if (!(await getAutomation("project.recurrence")).enabled) return [];
+    return await startDueRecurringProjects();
+  } catch (err) {
+    console.error("[projects] recurring catch-up failed:", err);
+    return [];
+  }
+}
+
+/** One project per due series. */
+async function startDueRound(today: string) {
   const due = await db.project.findMany({
     where: { repeat: { not: Prisma.DbNull }, nextRunDate: { lte: parseISODate(today)! }, client: { status: { not: "INACTIVE" } } },
     include: { tasks: { where: { parentId: null }, include: { subtasks: true } } },
