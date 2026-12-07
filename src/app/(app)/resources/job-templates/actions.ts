@@ -55,33 +55,22 @@ export async function setTemplateNaming(id: string, input: { namePattern: string
   return done(id);
 }
 
-/**
- * Re-applies the template's naming to its open projects and their unfinished
- * tasks (normally changes only affect projects started afterwards).
- */
+/** Re-applies the template's project name to its open projects (normally changes only affect projects started afterwards). */
 export async function renameOpenFromTemplate(id: string): Promise<Result & { renamed?: number }> {
   await requirePermission("resources.edit");
-  const t = await db.projectTemplate.findUniqueOrThrow({ where: { id }, include: { tasks: true } });
+  const t = await db.projectTemplate.findUniqueOrThrow({ where: { id } });
   const projects = await db.project.findMany({
     where: { templateId: id, status: { not: "COMPLETED" } },
     include: { client: { select: { name: true, yearEndMonth: true } } },
   });
   let renamed = 0;
   for (const p of projects) {
+    if (!t.namePattern) break;
     const ctx = { date: (p.startDate ?? p.createdAt).toISOString().slice(0, 10), covers: t.covers, yearEndMonth: p.client.yearEndMonth, client: p.client.name };
-    if (t.namePattern) {
-      const rule = parseRule(p.repeat);
-      const pattern = rule && !hasVariables(t.namePattern) ? `${t.namePattern} – ${defaultPeriodPattern(rule.freq)}` : t.namePattern;
-      await db.project.update({ where: { id: p.id }, data: { name: renderName(pattern, ctx), namePattern: pattern, covers: t.covers } });
-      renamed++;
-    }
-    for (const tt of t.tasks) {
-      const { count } = await db.task.updateMany({
-        where: { projectId: p.id, templateTaskId: tt.id, status: { not: "DONE" } },
-        data: { title: renderName(tt.title, ctx), titlePattern: hasVariables(tt.title) ? tt.title : null, covers: t.covers },
-      });
-      renamed += count;
-    }
+    const rule = parseRule(p.repeat);
+    const pattern = rule && !hasVariables(t.namePattern) ? `${t.namePattern} – ${defaultPeriodPattern(rule.freq)}` : t.namePattern;
+    await db.project.update({ where: { id: p.id }, data: { name: renderName(pattern, ctx), namePattern: pattern, covers: t.covers } });
+    renamed++;
   }
   revalidatePath("/", "layout");
   return { ok: true, renamed };

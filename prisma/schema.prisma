@@ -166,8 +166,8 @@ model Project {
   @@index([nextRunDate])
 }
 
-// Which period a dynamic name describes, relative to the task's date or the
-// project's start (e.g. June's bookkeeping task covers May).
+// Which period a dynamic project name describes, relative to its start
+// (e.g. June's bookkeeping project covers May).
 enum Covers {
   CURRENT
   PREV_MONTH
@@ -191,48 +191,42 @@ enum Priority {
 }
 
 model Task {
-  id              String        @id @default(cuid())
+  id              String     @id @default(cuid())
   title           String
   description     String?
-  status          TaskStatus    @default(TODO)
-  priority        Priority      @default(MEDIUM)
+  status          TaskStatus @default(TODO)
+  priority        Priority   @default(MEDIUM)
   // Every task belongs to a client — or, before they become one, to a lead
   // (deal). Project is optional; parentId makes it a subtask.
   clientId        String?
-  client          Client?       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client          Client?    @relation(fields: [clientId], references: [id], onDelete: Cascade)
   dealId          String?
-  deal            Deal?         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  deal            Deal?      @relation(fields: [dealId], references: [id], onDelete: Cascade)
   // Set on tasks created by an automation (e.g. "deal.discovery_call") so
   // completing them can trigger the next step.
   automationKey   String?
-  // Title with {{variables}}; title holds it filled in for this task's date.
-  titlePattern    String?
-  covers          Covers        @default(CURRENT)
-  // The job template task it was created from (to rename open tasks).
-  templateTaskId  String?
-  templateTask    TemplateTask? @relation(fields: [templateTaskId], references: [id], onDelete: SetNull)
   // Repeat rule (src/lib/recurrence.ts); the next task is created when this one is completed.
   repeat          Json?
   // Which occurrence this is (1 = first), for rules that end after N times.
-  repeatCount     Int           @default(1)
+  repeatCount     Int        @default(1)
   projectId       String?
-  project         Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  project         Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
   parentId        String?
-  parent          Task?         @relation("Subtasks", fields: [parentId], references: [id], onDelete: Cascade)
-  subtasks        Task[]        @relation("Subtasks")
+  parent          Task?      @relation("Subtasks", fields: [parentId], references: [id], onDelete: Cascade)
+  subtasks        Task[]     @relation("Subtasks")
   assigneeId      String?
-  assignee        User?         @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assignee        User?      @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   reviewerId      String?
-  reviewer        User?         @relation("TaskReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  reviewer        User?      @relation("TaskReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
   createdById     String?
-  createdBy       User?         @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  startDate       DateTime?     @db.Date
-  dueDate         DateTime?     @db.Date
+  createdBy       User?      @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  startDate       DateTime?  @db.Date
+  dueDate         DateTime?  @db.Date
   estimateMinutes Int?
-  position        Float         @default(0)
+  position        Float      @default(0)
   completedAt     DateTime?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
 
   comments       TaskComment[]
   attachments    TaskAttachment[]
@@ -307,7 +301,6 @@ model TemplateTask {
   position        Float           @default(0)
   resourceId      String?
   resource        Resource?       @relation(fields: [resourceId], references: [id], onDelete: SetNull)
-  tasks           Task[]
 }
 
 enum DealStage {

@@ -16,7 +16,6 @@ import { finalizeIfComplete, totalsOf } from "@/lib/proposals";
 import { enqueue } from "@/lib/jobs";
 import { notify } from "@/lib/notify";
 import { sendDueReminders } from "@/lib/due-reminders";
-import { taskTitle } from "@/lib/task-names";
 import { nextInSeries, parseRule } from "@/lib/recurrence";
 import { getAutomation } from "./settings";
 
@@ -245,18 +244,10 @@ async function createNextOccurrence(task: Prisma.TaskGetPayload<{ include: { sub
   // Start date and subtask due dates keep their distance from the due date.
   const delta = baseISO ? Math.round((parseISODate(nextDue)!.getTime() - parseISODate(baseISO)!.getTime()) / 86_400_000) : 0;
   const shift = (d: Date | null) => (d && baseISO ? parseISODate(addDays(d.toISOString().slice(0, 10), delta)) : null);
-  // A title like "Monthly Report – {{month_name_minus_1}}" is filled in for the new date.
-  const naming = task.titlePattern ? await taskTitle(task.titlePattern, { clientId: task.clientId, dueDate: parseISODate(nextDue), covers: task.covers }) : { title: task.title, titlePattern: null };
-  const subNames = await Promise.all(
-    task.subtasks.map((st) => (st.titlePattern ? taskTitle(st.titlePattern, { clientId: st.clientId, dueDate: shift(st.dueDate) ?? parseISODate(nextDue), covers: st.covers }) : { title: st.title, titlePattern: null })),
-  );
   await db.$transaction(async (tx) => {
     const next = await tx.task.create({
       data: {
-        title: naming.title,
-        titlePattern: naming.titlePattern,
-        covers: task.covers,
-        templateTaskId: task.templateTaskId,
+        title: task.title,
         description: task.description,
         clientId: task.clientId,
         dealId: task.dealId,
@@ -276,9 +267,8 @@ async function createNextOccurrence(task: Prisma.TaskGetPayload<{ include: { sub
     });
     if (task.subtasks.length) {
       await tx.task.createMany({
-        data: task.subtasks.map((s, i) => ({
-          ...subNames[i]!,
-          covers: s.covers,
+        data: task.subtasks.map((s) => ({
+          title: s.title,
           description: s.description,
           clientId: s.clientId,
           dealId: s.dealId,
