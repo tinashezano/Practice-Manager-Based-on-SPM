@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { inviteEmail, queueEmail } from "@/lib/email";
 import { getFirmSettings } from "@/lib/firm";
 import { hashPassword, passwordProblem } from "@/lib/password";
+import { resendConfigured } from "@/lib/resend";
 
 // "Set up your account" links for new staff. Only a hash of the token is
 // stored; a new invite replaces the old link, and it expires after 7 days.
@@ -21,7 +22,7 @@ export async function sendInvite(userId: string, inviter: { id: string; name: st
   });
   const url = appUrl(`/welcome/${token}`);
   const firm = await getFirmSettings();
-  await queueEmail({ to: user.email, ...inviteEmail({ name: user.name, inviterName: inviter.name, firmName: firm.legalName, url, days: DAYS }), senderId: inviter.id });
+  await queueEmail({ to: user.email, ...inviteEmail({ name: user.name, inviterName: inviter.name, firmName: firm.legalName, url, days: DAYS }), senderId: resendConfigured() ? null : inviter.id });
   return url;
 }
 

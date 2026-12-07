@@ -1,6 +1,7 @@
 import { FileSignature, Landmark } from "lucide-react";
 import { PaystackStatus } from "@/components/paystack-status";
 import { Avatar } from "@/components/avatar";
+import { EmailSendingCard } from "@/components/email-sending-card";
 import { GoogleConnectCard } from "@/components/google-connect";
 import { GoogleSetupGuide } from "@/components/google-setup-guide";
 import { Badge, Card, PageHeader } from "@/components/ui";
@@ -24,6 +25,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   return (
     <>
       <PageHeader title="Integrations" subtitle="Connections to Google Workspace and, in later phases, DocuSign, Paystack and QuickBooks." />
+      <EmailSendingCard />
       <div className="mb-6"><GoogleConnectCard userId={user.id} back="/settings/integrations" status={google} /></div>
       <GoogleSetupGuide />
 

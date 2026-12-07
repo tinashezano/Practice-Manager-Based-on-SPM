@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { getConnection, googleConfigured, sendGmail } from "@/lib/google";
 import { enqueue } from "@/lib/jobs";
 import { notify } from "@/lib/notify";
+import { resendConfigured, sendViaResend } from "@/lib/resend";
 
 type Outgoing = { to: string; subject: string; html: string; text: string; senderId: string | null; dealId?: string | null };
 
@@ -13,37 +14,50 @@ export async function queueEmail(m: Outgoing) {
 }
 
 /**
- * Sends a queued email from the sender's own Gmail. If the sender hasn't
- * connected Google, the email is marked SKIPPED (not retried) and the sender
- * is told, so nothing silently disappears.
+ * Sends a queued email.
+ * - No sender (system emails: task reminders, invites): from the firm address
+ *   via Resend.
+ * - A sender with Google connected: from their own Gmail (client emails keep
+ *   the personal touch).
+ * - A sender without Google: from the firm address via Resend, under their
+ *   name, with replies going to them.
+ * If none of these is possible the email is marked SKIPPED (not retried) and
+ * the sender is told, so nothing silently disappears.
  */
 export async function deliverEmail(emailId: string) {
   const msg = await db.emailMessage.findUnique({ where: { id: emailId } });
   if (!msg || msg.status !== "QUEUED") return;
   const sender = msg.senderId ? await db.user.findUnique({ where: { id: msg.senderId } }) : null;
   const conn = sender && googleConfigured() ? await getConnection(sender.id) : null;
+  const viaGmail = !!(sender && conn && conn.scopes.includes("gmail.send"));
+  const viaResend = !viaGmail && resendConfigured();
 
-  if (!sender || !conn || !conn.scopes.includes("gmail.send")) {
-    const reason = !sender ? "No sender for this email" : "Sender hasn't connected Google (Booking Links → Connect Google)";
+  if (!viaGmail && !viaResend) {
+    const reason = !sender ? "Firm email isn't set up (Settings → Integrations → Email sending)" : "Sender hasn't connected Google and firm email isn't set up";
     await db.emailMessage.update({ where: { id: msg.id }, data: { status: "SKIPPED", error: reason } });
     if (msg.dealId) await db.dealActivity.create({ data: { dealId: msg.dealId, type: "EMAIL", body: `Email not sent: "${msg.subject}" to ${msg.to}. ${reason}.` } });
-    if (sender) await notify([sender.id], "system", { title: `Email to ${msg.to} wasn't sent`, body: reason, link: msg.dealId ? `/deals/${msg.dealId}` : "/settings/automations" });
+    if (sender) await notify([sender.id], "system", { title: `Email to ${msg.to} wasn't sent`, body: reason, link: msg.dealId ? `/deals/${msg.dealId}` : "/settings/integrations" });
     return;
   }
 
   try {
-    await sendGmail(sender.id, { to: msg.to, subject: msg.subject, html: msg.html, text: msg.text, fromName: sender.name, fromEmail: conn.googleEmail });
+    if (viaGmail) await sendGmail(sender!.id, { to: msg.to, subject: msg.subject, html: msg.html, text: msg.text, fromName: sender!.name, fromEmail: conn!.googleEmail });
+    else await sendViaResend({ to: msg.to, subject: msg.subject, html: msg.html, text: msg.text, fromName: sender ? `${sender.name} (via Outset)` : undefined, replyTo: sender?.email });
   } catch (err) {
     await db.emailMessage.update({ where: { id: msg.id }, data: { error: err instanceof Error ? err.message : String(err) } });
     throw err; // retried by the job queue
   }
   await db.emailMessage.update({ where: { id: msg.id }, data: { status: "SENT", sentAt: new Date(), error: null } });
-  if (msg.dealId) await db.dealActivity.create({ data: { dealId: msg.dealId, type: "EMAIL", body: `Emailed "${msg.subject}" to ${msg.to}.`, actorId: sender.id } });
+  if (msg.dealId) await db.dealActivity.create({ data: { dealId: msg.dealId, type: "EMAIL", body: `Emailed "${msg.subject}" to ${msg.to}${viaResend ? " (from the firm address)" : ""}.`, actorId: sender?.id ?? null } });
 }
 
 // ---------- Templates ----------
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+export function layoutEmail(bodyHtml: string) {
+  return layout(bodyHtml);
+}
 
 function layout(bodyHtml: string) {
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1b1f3b;max-width:560px">${bodyHtml}<p style="margin-top:28px;color:#6b7090;font-size:13px">Outset</p></div>`;

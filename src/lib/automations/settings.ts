@@ -40,7 +40,7 @@ export const AUTOMATIONS = {
   },
   "task.dueReminders": {
     title: "Morning email of tasks that are due",
-    detail: "Each working day at 06:00, everyone gets one email listing their overdue tasks and those due today or within the set number of working days. Sent from their own Gmail, or a Director's; until someone connects Google, it's an in-app notification only.",
+    detail: "Each working day at 06:00, everyone gets one email listing their overdue tasks and those due today or within the set number of working days. Sent from the firm address (Settings → Integrations → Email sending); before that's set up, from their own Gmail or a Director's. Always also an in-app notification.",
     config: { daysAhead: 1 } as Config,
   },
   "task.recurrence": {

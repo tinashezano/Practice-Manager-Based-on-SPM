@@ -6,6 +6,7 @@ import { dueTasksEmail, queueEmail } from "@/lib/email";
 import { googleConfigured } from "@/lib/google";
 import { holidayMap } from "@/lib/holidays";
 import { notify } from "@/lib/notify";
+import { resendConfigured } from "@/lib/resend";
 import { taskHome } from "@/lib/task-meta";
 
 // Morning reminder: each team member gets one email (and one notification)
@@ -45,9 +46,11 @@ export async function sendDueReminders(daysAhead: number, today = todayISO()) {
   }
   const users = await db.user.findMany({ where: { id: { in: [...byUser.keys()] } }, select: { id: true, name: true, email: true } });
 
-  // Send from the person's own Gmail if connected, else from a Director's. With
-  // no Gmail connected at all, reminders are in-app only (no daily "not sent" alerts).
-  const connections = googleConfigured() ? await db.googleConnection.findMany({ where: { scopes: { contains: "gmail.send" }, user: { active: true } }, select: { userId: true, user: { select: { role: true } } } }) : [];
+  // From the firm address (Resend) when it's set up, so reminders never come
+  // from a colleague's mailbox. Otherwise the old way: the person's own Gmail,
+  // else a Director's; with no Gmail at all, in-app only (no daily "not sent" alerts).
+  const firm = resendConfigured();
+  const connections = firm ? [] : googleConfigured() ? await db.googleConnection.findMany({ where: { scopes: { contains: "gmail.send" }, user: { active: true } }, select: { userId: true, user: { select: { role: true } } } }) : [];
   const connected = new Set(connections.map((c) => c.userId));
   const directorSender = connections.find((c) => c.user.role === "DIRECTOR")?.userId ?? null;
 
@@ -72,8 +75,8 @@ export async function sendDueReminders(daysAhead: number, today = todayISO()) {
     await notify([u.id], "system", { title: subjectDay, body: summary, link: "/tasks?assignee=me" });
     notified++;
 
-    const sender = connected.has(u.id) ? u.id : directorSender;
-    if (sender) {
+    const sender = firm ? null : connected.has(u.id) ? u.id : directorSender;
+    if (firm || sender) {
       const mail = dueTasksEmail({ name: u.name, dateLabel, summary, overdue, dueToday, upcoming, tasksUrl: appUrl("/tasks?assignee=me") });
       await queueEmail({ to: u.email, subject: `${subjectDay}: ${summary}`, html: mail.html, text: mail.text, senderId: sender });
       sent++;
