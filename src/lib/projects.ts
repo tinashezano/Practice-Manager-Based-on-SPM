@@ -1,14 +1,16 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type Covers } from "@prisma/client";
 import { addDays, parseISODate, todayISO } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { notify } from "@/lib/notify";
+import { defaultPeriodPattern, hasVariables, renderName, type NameContext } from "@/lib/name-vars";
 import { nextInSeries, parseRule, periodLabel, type RepeatRule } from "@/lib/recurrence";
 
 /**
  * Creates a project for a client. With a template, its tasks and subtasks are
  * created too, due relative to the start date and assigned to the owner.
- * A repeat rule (given, or the template's) makes it the first of a series:
- * it's named "Name – period" and the daily job creates the next one.
+ * A repeat rule (given, or the template's) makes it the first of a series
+ * and the daily job creates the next one. Names and task titles can use
+ * {{variables}} (src/lib/name-vars.ts), filled in for the project's period.
  */
 export async function createProjectFromTemplate(p: {
   clientId: string;
@@ -22,11 +24,16 @@ export async function createProjectFromTemplate(p: {
   /** undefined = use the template's rule; null = doesn't repeat. */
   repeat?: RepeatRule | null;
   repeatCount?: number;
+  /** Which period names describe; undefined = the template's setting. */
+  covers?: Covers;
+  /** Use the template's name pattern over `name` when it has one (projects from proposals). */
+  preferTemplateName?: boolean;
 }) {
   const template = p.templateId
     ? await db.projectTemplate.findUnique({ where: { id: p.templateId }, include: { tasks: { orderBy: { position: "asc" } } } })
     : null;
-  const baseName = p.name || template?.name;
+  const client = await db.client.findUniqueOrThrow({ where: { id: p.clientId }, select: { name: true, yearEndMonth: true } });
+  const baseName = (p.preferTemplateName && template?.namePattern) || p.name || template?.namePattern || template?.name;
   if (!baseName) throw new Error("Give the project a name or pick a template");
   const start = p.startDate ?? todayISO();
   if (!parseISODate(start)) throw new Error("Invalid start date");
@@ -36,7 +43,12 @@ export async function createProjectFromTemplate(p: {
   // that same month (e.g. "last working day") starts its next one next month.
   let nextRun = rule ? nextInSeries(rule, start, count) : null;
   while (rule && nextRun && periodLabel(rule, nextRun) === periodLabel(rule, start)) nextRun = nextInSeries(rule, nextRun, count);
-  const name = rule ? `${baseName} – ${periodLabel(rule, start)}` : baseName;
+  // A recurring project with a plain name gets the period added ("– June 2026").
+  const pattern = rule && !hasVariables(baseName) ? `${baseName} – ${defaultPeriodPattern(rule.freq)}` : baseName;
+  const covers = p.covers ?? template?.covers ?? "CURRENT";
+  const ctx: NameContext = { date: start, covers, yearEndMonth: client.yearEndMonth, client: client.name };
+  const name = renderName(pattern, ctx);
+  const fill = (text: string | null) => (text && hasVariables(text) ? renderName(text, ctx) : text);
 
   return db.$transaction(async (tx: Prisma.TransactionClient) => {
     const project = await tx.project.create({
@@ -48,7 +60,9 @@ export async function createProjectFromTemplate(p: {
         templateId: template?.id,
         startDate: parseISODate(start),
         dueDate: parseISODate(p.dueDate ?? null),
-        ...(rule ? { repeat: rule, repeatCount: count, seriesName: baseName, nextRunDate: parseISODate(nextRun) } : {}),
+        covers,
+        namePattern: rule || hasVariables(pattern) ? pattern : null,
+        ...(rule ? { repeat: rule, repeatCount: count, nextRunDate: parseISODate(nextRun) } : {}),
       },
     });
     if (template) {
@@ -57,8 +71,11 @@ export async function createProjectFromTemplate(p: {
       for (const t of template.tasks.filter((t) => !t.parentId)) {
         const task = await tx.task.create({
           data: {
-            title: t.title,
-            description: t.description,
+            title: fill(t.title)!,
+            titlePattern: hasVariables(t.title) ? t.title : null,
+            covers,
+            templateTaskId: t.id,
+            description: fill(t.description),
             clientId: p.clientId,
             projectId: project.id,
             assigneeId: p.ownerId,
@@ -76,7 +93,10 @@ export async function createProjectFromTemplate(p: {
       for (const t of template.tasks.filter((t) => t.parentId)) {
         await tx.task.create({
           data: {
-            title: t.title,
+            title: fill(t.title)!,
+            titlePattern: hasVariables(t.title) ? t.title : null,
+            covers,
+            templateTaskId: t.id,
             clientId: p.clientId,
             projectId: project.id,
             parentId: ids.get(t.parentId!)!,
@@ -115,7 +135,8 @@ export async function startDueRecurringProjects(today = todayISO()) {
     try {
       const next = await createProjectFromTemplate({
         clientId: prev.clientId,
-        name: prev.seriesName ?? prev.name,
+        name: prev.namePattern ?? prev.name,
+        covers: prev.covers,
         description: prev.description,
         templateId: prev.templateId,
         ownerId: prev.ownerId,
@@ -140,13 +161,18 @@ export async function startDueRecurringProjects(today = todayISO()) {
 type WithTasks = Prisma.ProjectGetPayload<{ include: { tasks: { include: { subtasks: true } } } }>;
 
 async function copyTasks(prev: WithTasks, projectId: string, start: string) {
+  const client = await db.client.findUnique({ where: { id: prev.clientId }, select: { name: true, yearEndMonth: true } });
+  const title = (t: { title: string; titlePattern: string | null; covers: Covers }) =>
+    t.titlePattern ? renderName(t.titlePattern, { date: start, covers: t.covers, yearEndMonth: client?.yearEndMonth, client: client?.name }) : t.title;
   const prevStart = prev.startDate?.toISOString().slice(0, 10) ?? start;
   const delta = Math.round((parseISODate(start)!.getTime() - parseISODate(prevStart)!.getTime()) / 86_400_000);
   const shift = (d: Date | null) => (d ? parseISODate(addDays(d.toISOString().slice(0, 10), delta)) : null);
   for (const t of prev.tasks) {
     const task = await db.task.create({
       data: {
-        title: t.title,
+        title: title(t),
+        titlePattern: t.titlePattern,
+        covers: t.covers,
         description: t.description,
         clientId: t.clientId,
         projectId,
@@ -163,7 +189,9 @@ async function copyTasks(prev: WithTasks, projectId: string, start: string) {
     if (t.subtasks.length) {
       await db.task.createMany({
         data: t.subtasks.map((st) => ({
-          title: st.title,
+          title: title(st),
+          titlePattern: st.titlePattern,
+          covers: st.covers,
           clientId: st.clientId,
           projectId,
           parentId: task.id,

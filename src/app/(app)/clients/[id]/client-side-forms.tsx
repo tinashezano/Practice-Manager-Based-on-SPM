@@ -3,7 +3,10 @@
 import { Plus } from "lucide-react";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Button, inputClass } from "@/components/ui";
+import type { Covers } from "@prisma/client";
 import { RepeatPicker } from "@/components/repeat-picker";
+import { VariableInput } from "@/components/variable-input";
+import { defaultPeriodPattern, hasVariables, renderName } from "@/lib/name-vars";
 import { todayISO } from "@/lib/dates";
 import type { RepeatRule } from "@/lib/recurrence";
 import { addContact, createProject, type FormState } from "../actions";
@@ -42,18 +45,25 @@ export function AddContactForm({ clientId }: { clientId: string }) {
 
 export function NewProjectForm({
   clientId,
+  clientName,
+  yearEndMonth,
   templates,
   staff,
   currentUserId,
 }: {
   clientId: string;
-  templates: { id: string; name: string; description: string | null; taskCount: number; repeat: RepeatRule | null }[];
+  templates: { id: string; name: string; description: string | null; taskCount: number; repeat: RepeatRule | null; namePattern: string | null; covers: Covers }[];
+  clientName: string;
+  yearEndMonth: number | null;
   staff: { id: string; name: string }[];
   currentUserId: string;
 }) {
   const [open, setOpen] = useState(false);
   const [templateId, setTemplateId] = useState("");
   const [start, setStart] = useState(todayISO());
+  const [typed, setTyped] = useState("");
+  // undefined = untouched (the template's own repeat applies).
+  const [rule, setRule] = useState<RepeatRule | null | undefined>(undefined);
   const [state, action, pending] = useActionState<FormState, FormData>(createProject, {});
   useResetOnSuccess(state, pending, () => setOpen(false));
   const template = templates.find((t) => t.id === templateId);
@@ -64,7 +74,7 @@ export function NewProjectForm({
       <input type="hidden" name="clientId" value={clientId} />
       <label className="block text-xs font-medium text-muted">
         Start from a template
-        <select name="templateId" value={templateId} onChange={(e) => setTemplateId(e.target.value)} className={`${inputClass} mt-1`}>
+        <select name="templateId" value={templateId} onChange={(e) => { setTemplateId(e.target.value); setTyped(""); setRule(undefined); }} className={`${inputClass} mt-1`}>
           <option value="">Blank project</option>
           {templates.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.taskCount} tasks)</option>)}
         </select>
@@ -72,7 +82,18 @@ export function NewProjectForm({
       {template?.description && <p className="text-xs text-muted">{template.description}</p>}
       <label className="block text-xs font-medium text-muted">
         Project name {template && "(optional)"}
-        <input name="name" required={!template} placeholder={template ? `${template.name}: e.g. March 2026` : "e.g. Bookkeeping"} className={`${inputClass} mt-1`} />
+        <VariableInput
+          key={templateId}
+          name="name"
+          defaultValue=""
+          onCommit={setTyped}
+          allowEmpty
+          preview={null}
+          placeholder={template ? template.namePattern || template.name : "e.g. Bookkeeping {{month_name}} {{year}}"}
+          ariaLabel="Project name"
+          className="mt-1"
+          inputClassName={inputClass}
+        />
       </label>
       <div className="grid grid-cols-3 gap-2">
         <label className="block text-xs font-medium text-muted">
@@ -93,8 +114,16 @@ export function NewProjectForm({
       <div className="block text-xs font-medium text-muted">
         Repeats
         {/* Re-mounts with each template so its own repeat setting is the default. */}
-        <RepeatPicker key={templateId} name="repeat" value={template?.repeat ?? null} anchor={start} allowAfterDays={false} className="mt-1" />
+        <RepeatPicker key={templateId} name="repeat" value={template?.repeat ?? null} anchor={start} allowAfterDays={false} onChange={setRule} className="mt-1" />
       </div>
+      {(() => {
+        // Same naming as the server: typed name, else the template's pattern; a plain recurring name gets the period.
+        const base = typed || template?.namePattern || template?.name;
+        if (!base) return null;
+        const r = rule === undefined ? (template?.repeat ?? null) : rule;
+        const pattern = r && !hasVariables(base) ? `${base} – ${defaultPeriodPattern(r.freq)}` : base;
+        return <p className="text-xs text-muted">Will be called <strong className="text-foreground">{renderName(pattern, { date: start, covers: template?.covers, yearEndMonth, client: clientName })}</strong></p>;
+      })()}
       {template && <p className="text-xs text-muted">Tasks are assigned to the owner and dated from the start date.</p>}
       {state.error && <p className="text-xs text-danger">{state.error}</p>}
       <div className="flex justify-end gap-2">

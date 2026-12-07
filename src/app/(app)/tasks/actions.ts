@@ -1,6 +1,6 @@
 "use server";
 
-import { Prisma, Priority, TaskStatus } from "@prisma/client";
+import { Covers, Prisma, Priority, TaskStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { parseISODate } from "@/lib/dates";
@@ -14,6 +14,7 @@ import { requirePermission } from "@/lib/session";
 import { onStepTaskReopened } from "@/lib/staff-onboarding";
 import { saveFile } from "@/lib/storage";
 import { canEditTask } from "@/lib/task-access";
+import { taskTitle } from "@/lib/task-names";
 
 type Result = { ok: true; id?: string } | { ok: false; error: string };
 
@@ -75,7 +76,7 @@ export async function createTask(input: z.input<typeof createSchema>): Promise<R
 
   const task = await db.task.create({
     data: {
-      title: data.title,
+      ...(await taskTitle(data.title, { clientId, dueDate: data.dueDate ?? null })),
       clientId,
       dealId,
       projectId,
@@ -113,6 +114,7 @@ const updateSchema = z
     dueDate: dateField,
     estimateMinutes: z.number().int().min(0).max(100_000).nullable(),
     repeat: repeatSchema.nullable(),
+    covers: z.nativeEnum(Covers),
     resourceId: optionalId,
   })
   .partial();
@@ -143,11 +145,19 @@ export async function updateTask(id: string, patch: z.input<typeof updateSchema>
     data.status === undefined ? undefined : data.status === "DONE" ? (before.completedAt ?? new Date()) : null;
 
   // Only top-level tasks repeat; "null" clears the rule.
-  const { repeat, ...fields } = data;
+  const { repeat, title: newTitle, ...fields } = data;
+  // Titles with {{variables}} are filled in for the task's date; a new date or
+  // "covers" setting refreshes them.
+  const dateOf = (k: "dueDate" | "startDate") => (data[k] !== undefined ? data[k] : before[k]);
+  const pattern = newTitle !== undefined ? newTitle : before.titlePattern;
+  const naming =
+    pattern && (newTitle !== undefined || data.dueDate !== undefined || data.startDate !== undefined || data.covers !== undefined)
+      ? await taskTitle(pattern, { clientId: before.clientId, dueDate: dateOf("dueDate"), startDate: dateOf("startDate"), covers: data.covers ?? before.covers })
+      : {};
   if (repeat && before.parentId) return { ok: false, error: "Subtasks repeat with their parent task" };
   const task = await db.task.update({
     where: { id },
-    data: { ...fields, completedAt, ...(repeat === undefined ? {} : { repeat: repeat ?? Prisma.DbNull }) },
+    data: { ...fields, ...naming, completedAt, ...(repeat === undefined ? {} : { repeat: repeat ?? Prisma.DbNull }) },
     include: { client: { select: { id: true, name: true } }, deal: { select: { id: true, name: true } } },
   });
   const where = taskHome(task).name;

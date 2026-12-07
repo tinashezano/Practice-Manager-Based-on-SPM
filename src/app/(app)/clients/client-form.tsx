@@ -16,6 +16,8 @@ function L({ label, children, wide }: { label: string; children: React.ReactNode
   );
 }
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 export function ClientForm({ client, staff, currentUserId }: { client?: Client; staff: { id: string; name: string }[]; currentUserId: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveClient.bind(null, client?.id ?? null), {});
   return (
@@ -44,6 +46,12 @@ export function ClientForm({ client, staff, currentUserId }: { client?: Client; 
         )}
         <L label="CIPC registration number"><input name="registrationNumber" defaultValue={client?.registrationNumber ?? ""} placeholder="2024/123456/07" className={inputClass} /></L>
         <L label="SARS income tax number"><input name="taxNumber" defaultValue={client?.taxNumber ?? ""} className={inputClass} /></L>
+        <L label="Financial year-end">
+          <select name="yearEndMonth" defaultValue={client?.yearEndMonth ?? ""} className={inputClass}>
+            <option value="">Not set (December)</option>
+            {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+          </select>
+        </L>
         <L label="VAT number"><input name="vatNumber" defaultValue={client?.vatNumber ?? ""} className={inputClass} /></L>
         <L label="Email"><input name="email" type="email" defaultValue={client?.email ?? ""} className={inputClass} /></L>
         <L label="Phone"><input name="phone" defaultValue={client?.phone ?? ""} className={inputClass} /></L>

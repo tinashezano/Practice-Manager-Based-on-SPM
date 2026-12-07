@@ -24,6 +24,7 @@ const clientSchema = z.object({
   registrationNumber: opt,
   taxNumber: opt,
   vatNumber: opt,
+  yearEndMonth: z.preprocess(blank, z.coerce.number().int().min(1).max(12).nullable().optional()),
   email: z.preprocess(blank, z.string().trim().email("Enter a valid email").nullable().optional()),
   phone: opt,
   address: opt,

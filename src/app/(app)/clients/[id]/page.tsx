@@ -198,7 +198,9 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <div className="mt-4">
               <NewProjectForm
                 clientId={id}
-                templates={templates.map((t) => ({ id: t.id, name: t.name, description: t.description, taskCount: t._count.tasks, repeat: parseRule(t.repeat) }))}
+                templates={templates.map((t) => ({ id: t.id, name: t.name, description: t.description, taskCount: t._count.tasks, repeat: parseRule(t.repeat), namePattern: t.namePattern, covers: t.covers }))}
+                clientName={client.name}
+                yearEndMonth={client.yearEndMonth}
                 staff={staff}
                 currentUserId={user.id}
               />

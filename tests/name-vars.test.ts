@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { formatPattern, hasVariables, isoWeek, renderName } from "@/lib/name-vars";
+
+describe("dynamic names", () => {
+  it("fills month, year and quarter from the date", () => {
+    expect(renderName("Monthly Report – {{month_name}} {{year}}", { date: "2026-06-15" })).toBe("Monthly Report – June 2026");
+    expect(renderName("{{month_short}}/{{month_number}} {{quarter}}", { date: "2026-11-02" })).toBe("Nov/11 Q4");
+  });
+
+  it("the previous month, rolling over the year in January", () => {
+    expect(renderName("Report {{month_name_minus_1}}", { date: "2026-06-01" })).toBe("Report May");
+    expect(renderName("Report {{month_year_minus_1}}", { date: "2027-01-10" })).toBe("Report December 2026");
+    expect(renderName("AFS {{year_minus_1}}", { date: "2026-03-01" })).toBe("AFS 2025");
+  });
+
+  it("'covers' shifts every variable to the period the work is about", () => {
+    expect(renderName("Bookkeeping {{month_name}} {{year}}", { date: "2027-01-10", covers: "PREV_MONTH" })).toBe("Bookkeeping December 2026");
+    expect(renderName("VAT {{quarter}} {{year}}", { date: "2027-01-25", covers: "PREV_QUARTER" })).toBe("VAT Q4 2026");
+    expect(renderName("AFS {{year}}", { date: "2026-04-01", covers: "PREV_YEAR" })).toBe("AFS 2025");
+    expect(renderName("{{month_name}}", { date: "2026-03-31", covers: "PREV_MONTH" })).toBe("February"); // clamps, no skip
+  });
+
+  it("financial year by client year-end, and the SA tax year", () => {
+    // February year-end: Mar 2025 – Feb 2026 is FY2026.
+    expect(renderName("AFS FY{{fy}}", { date: "2025-03-01", yearEndMonth: 2 })).toBe("AFS FY2026");
+    expect(renderName("AFS FY{{fy}}", { date: "2026-02-28", yearEndMonth: 2 })).toBe("AFS FY2026");
+    // Prepared in May 2026, covering the previous year → FY2026.
+    expect(renderName("AFS FY{{fy}}", { date: "2026-05-15", covers: "PREV_YEAR", yearEndMonth: 2 })).toBe("AFS FY2026");
+    expect(renderName("FY{{fy}}", { date: "2026-05-15" })).toBe("FY2026"); // no year-end: calendar year
+    expect(renderName("ITR {{tax_year}}", { date: "2026-02-28" })).toBe("ITR 2026");
+    expect(renderName("ITR {{tax_year}}", { date: "2026-03-01" })).toBe("ITR 2027");
+  });
+
+  it("ISO weeks around New Year", () => {
+    expect(isoWeek("2026-06-07")).toEqual({ week: 23, year: 2026 });
+    expect(isoWeek("2027-01-01")).toEqual({ week: 53, year: 2026 }); // Friday, belongs to 2026's last week
+    expect(isoWeek("2024-12-30")).toEqual({ week: 1, year: 2025 });
+    expect(renderName("Week {{week_number}}", { date: "2026-12-28" })).toBe("Week 53");
+  });
+
+  it("custom date formats", () => {
+    expect(renderName("Due {{date_formatted:DD MMM YYYY}}", { date: "2026-06-07" })).toBe("Due 07 Jun 2026");
+    expect(formatPattern("2026-06-07", "dddd D MMMM YY")).toBe("Sunday 7 June 26");
+    expect(formatPattern("2026-06-07", "YYYY-MM-DD")).toBe("2026-06-07");
+  });
+
+  it("client name, unknown variables and detection", () => {
+    expect(renderName("{{client}} payroll", { date: "2026-06-07", client: "Mokoena Bakery" })).toBe("Mokoena Bakery payroll");
+    expect(renderName("Keep {{nonsense}} as typed", { date: "2026-06-07" })).toBe("Keep {{nonsense}} as typed");
+    expect(hasVariables("Report {{ year }}")).toBe(true);
+    expect(hasVariables("Report 2026")).toBe(false);
+  });
+});

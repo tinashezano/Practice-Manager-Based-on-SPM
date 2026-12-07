@@ -1,0 +1,128 @@
+// Dynamic names: {{month_name}}, {{year}}, {{fy}}, {{date_formatted:DD MMM YYYY}} …
+// in task titles and project names, filled in when each task or project is
+// created so search, lists and dashboards show "Monthly Report – May 2026".
+// Pure and client-safe (the editors use it for live previews).
+
+export type Covers = "CURRENT" | "PREV_MONTH" | "PREV_QUARTER" | "PREV_YEAR";
+
+export const COVERS_LABELS: Record<Covers, string> = {
+  CURRENT: "The period it's in",
+  PREV_MONTH: "The previous month",
+  PREV_QUARTER: "The previous quarter",
+  PREV_YEAR: "The previous year",
+};
+
+export type NameContext = {
+  /** The task's due date or the project's period start (YYYY-MM-DD). */
+  date: string;
+  /** Shift the date to the period the work is about (e.g. June's task covers May). */
+  covers?: Covers | null;
+  /** Client's financial year-end month (1–12); none = December. */
+  yearEndMonth?: number | null;
+  client?: string | null;
+};
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** The same day `k` months earlier/later, clamped to the month's end (31 Mar − 1 month → 28 Feb). */
+export function shiftMonths(iso: string, k: number) {
+  const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
+  const t = y * 12 + (m - 1) + k;
+  const ny = Math.floor(t / 12);
+  const nm = (t % 12) + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${pad(nm)}-${pad(Math.min(d, last))}`;
+}
+
+const OFFSET: Record<Covers, number> = { CURRENT: 0, PREV_MONTH: -1, PREV_QUARTER: -3, PREV_YEAR: -12 };
+export const coveredDate = (date: string, covers?: Covers | null) => shiftMonths(date, OFFSET[covers ?? "CURRENT"]);
+
+/** ISO 8601 week number and its year (week 1 contains the year's first Thursday). */
+export function isoWeek(iso: string) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7)); // Thursday of this week
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  return { week: Math.ceil(((d.getTime() - yearStart) / 86_400_000 + 1) / 7), year: d.getUTCFullYear() };
+}
+
+/** "DD MMM YYYY" → "07 Jun 2026". Codes: YYYY YY MMMM MMM MM M dddd ddd DD D; anything else is kept. */
+export function formatPattern(iso: string, format: string) {
+  const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
+  const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
+  return format.replace(/YYYY|YY|MMMM|MMM|MM|M|dddd|ddd|DD|D/g, (t) => {
+    switch (t) {
+      case "YYYY": return String(y);
+      case "YY": return String(y).slice(2);
+      case "MMMM": return MONTHS[m - 1]!;
+      case "MMM": return MONTHS[m - 1]!.slice(0, 3);
+      case "MM": return pad(m);
+      case "M": return String(m);
+      case "dddd": return DAYS[dow]!;
+      case "ddd": return DAYS[dow]!.slice(0, 3);
+      case "DD": return pad(d);
+      default: return String(d);
+    }
+  });
+}
+
+/** The values for a context (after "covers" is applied). */
+export function nameValues(ctx: NameContext): Record<string, string> {
+  const date = coveredDate(ctx.date, ctx.covers);
+  const [y, m] = date.split("-").map(Number) as [number, number];
+  const prev = shiftMonths(date, -1);
+  const [py, pm] = prev.split("-").map(Number) as [number, number];
+  const yearEnd = ctx.yearEndMonth && ctx.yearEndMonth >= 1 && ctx.yearEndMonth <= 12 ? ctx.yearEndMonth : 12;
+  return {
+    month_name: MONTHS[m - 1]!,
+    month_short: MONTHS[m - 1]!.slice(0, 3),
+    month_number: pad(m),
+    month_name_minus_1: MONTHS[pm - 1]!,
+    month_year_minus_1: `${MONTHS[pm - 1]} ${py}`,
+    year: String(y),
+    year_minus_1: String(y - 1),
+    quarter: `Q${Math.ceil(m / 3)}`,
+    week_number: String(isoWeek(date).week),
+    // SA tax year runs 1 March to the end of February, named after the year it ends.
+    tax_year: String(m >= 3 ? y + 1 : y),
+    // The client's financial year containing the date, named after the year it ends.
+    fy: String(m > yearEnd ? y + 1 : y),
+    client: ctx.client ?? "",
+  };
+}
+
+/** Fills {{variables}} in a name. Unknown variables are left as typed. */
+export function renderName(pattern: string, ctx: NameContext) {
+  const values = nameValues(ctx);
+  const date = coveredDate(ctx.date, ctx.covers);
+  return pattern
+    .replace(/\{\{\s*date_formatted\s*:\s*([^}]+?)\s*\}\}/g, (_, fmt: string) => formatPattern(date, fmt))
+    .replace(/\{\{\s*(\w+)\s*\}\}/g, (all, key: string) => (key in values && (key !== "client" || values.client) ? values[key]! : all))
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/** The suffix recurring projects get when their name has no variables: "– June 2026", "– 2026", "– 7 Jun 2026". */
+export function defaultPeriodPattern(freq: string) {
+  return freq === "monthly" ? "{{month_name}} {{year}}" : freq === "yearly" ? "{{year}}" : "{{date_formatted:D MMM YYYY}}";
+}
+
+export const hasVariables = (s: string | null | undefined) => !!s && /\{\{[^}]+\}\}/.test(s);
+
+/** For the "Insert variable" menus. */
+export const NAME_VARIABLES: { key: string; label: string }[] = [
+  { key: "month_name", label: "Month (June)" },
+  { key: "month_short", label: "Month, short (Jun)" },
+  { key: "month_number", label: "Month number (06)" },
+  { key: "year", label: "Year (2026)" },
+  { key: "quarter", label: "Quarter (Q2)" },
+  { key: "week_number", label: "ISO week (23)" },
+  { key: "fy", label: "Client's financial year" },
+  { key: "tax_year", label: "SA tax year (Mar–Feb)" },
+  { key: "month_name_minus_1", label: "Previous month (May)" },
+  { key: "month_year_minus_1", label: "Previous month + year (May 2026)" },
+  { key: "year_minus_1", label: "Previous year (2025)" },
+  { key: "date_formatted:DD MMM YYYY", label: "Date, your format (07 Jun 2026)" },
+  { key: "client", label: "Client name" },
+];

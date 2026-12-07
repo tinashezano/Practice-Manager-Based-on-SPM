@@ -1,11 +1,12 @@
 "use server";
 
-import { Prisma, Priority } from "@prisma/client";
+import { Covers, Prisma, Priority } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { repeatSchema } from "@/lib/recurrence";
+import { defaultPeriodPattern, hasVariables, renderName } from "@/lib/name-vars";
+import { parseRule, repeatSchema } from "@/lib/recurrence";
 import { requirePermission } from "@/lib/session";
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -43,6 +44,47 @@ export async function setTemplateRepeat(id: string, repeat: unknown): Promise<Re
   if (rule?.success && rule.data.freq === "afterDays") return { ok: false, error: "Projects repeat on a schedule; choose daily, weekly, monthly or yearly" };
   await db.projectTemplate.update({ where: { id }, data: { repeat: rule?.success ? rule.data : Prisma.DbNull } });
   return done(id);
+}
+
+/** The project name pattern ({{variables}} allowed; empty = the template name) and which period names describe. */
+export async function setTemplateNaming(id: string, input: { namePattern: string; covers: Covers }): Promise<Result> {
+  await requirePermission("resources.edit");
+  const namePattern = input.namePattern.trim().slice(0, 200) || null;
+  const covers = z.nativeEnum(Covers).parse(input.covers);
+  await db.projectTemplate.update({ where: { id }, data: { namePattern, covers } });
+  return done(id);
+}
+
+/**
+ * Re-applies the template's naming to its open projects and their unfinished
+ * tasks (normally changes only affect projects started afterwards).
+ */
+export async function renameOpenFromTemplate(id: string): Promise<Result & { renamed?: number }> {
+  await requirePermission("resources.edit");
+  const t = await db.projectTemplate.findUniqueOrThrow({ where: { id }, include: { tasks: true } });
+  const projects = await db.project.findMany({
+    where: { templateId: id, status: { not: "COMPLETED" } },
+    include: { client: { select: { name: true, yearEndMonth: true } } },
+  });
+  let renamed = 0;
+  for (const p of projects) {
+    const ctx = { date: (p.startDate ?? p.createdAt).toISOString().slice(0, 10), covers: t.covers, yearEndMonth: p.client.yearEndMonth, client: p.client.name };
+    if (t.namePattern) {
+      const rule = parseRule(p.repeat);
+      const pattern = rule && !hasVariables(t.namePattern) ? `${t.namePattern} – ${defaultPeriodPattern(rule.freq)}` : t.namePattern;
+      await db.project.update({ where: { id: p.id }, data: { name: renderName(pattern, ctx), namePattern: pattern, covers: t.covers } });
+      renamed++;
+    }
+    for (const tt of t.tasks) {
+      const { count } = await db.task.updateMany({
+        where: { projectId: p.id, templateTaskId: tt.id, status: { not: "DONE" } },
+        data: { title: renderName(tt.title, ctx), titlePattern: hasVariables(tt.title) ? tt.title : null, covers: t.covers },
+      });
+      renamed += count;
+    }
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, renamed };
 }
 
 export async function deleteTemplate(id: string): Promise<Result> {

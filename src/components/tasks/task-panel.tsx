@@ -16,6 +16,8 @@ import { ACCEPT_ATTR, formatBytes } from "@/lib/file-meta";
 import type { TaskDetail } from "@/lib/task-queries";
 import { PRIORITIES, PRIORITY_META, STATUS_META, TASK_STATUSES, taskHome } from "@/lib/task-meta";
 import { RepeatPicker } from "@/components/repeat-picker";
+import { VariableInput } from "@/components/variable-input";
+import { COVERS_LABELS } from "@/lib/name-vars";
 import { parseRule } from "@/lib/recurrence";
 import { DueDate, StatusBadge } from "./task-bits";
 import { QuickAdd } from "./quick-add";
@@ -77,12 +79,15 @@ export function TaskPanel({
 
       <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4">
         <div>
-          <input
+          {/* Titles can use {{variables}}; the pattern is edited, the filled-in name is shown below. */}
+          <VariableInput
             key={`title-${k}`}
-            defaultValue={task.title}
+            defaultValue={task.titlePattern ?? task.title}
             disabled={disabled}
-            onBlur={(e) => e.target.value.trim() && e.target.value !== task.title && save({ title: e.target.value })}
-            className="w-full rounded-md border border-transparent px-1 py-0.5 text-lg font-semibold outline-none hover:border-border focus:border-brand disabled:bg-transparent"
+            onCommit={(title) => save({ title })}
+            preview={{ date: toISODate(task.dueDate ?? task.startDate) || todayISO(), covers: task.covers, yearEndMonth: task.client?.yearEndMonth, client: task.client?.name }}
+            ariaLabel="Task title"
+            inputClassName="rounded-md border border-transparent px-1 py-0.5 text-lg font-semibold outline-none hover:border-border focus:border-brand disabled:bg-transparent"
           />
           {!canEdit && <p className="mt-1 px-1 text-xs text-muted">Read only. You can comment, but only people working on this task (or Directors/Accountants) can edit it.</p>}
         </div>
@@ -141,6 +146,14 @@ export function TaskPanel({
               />
               {!!task.repeat && task.repeatCount > 1 && <p className="mt-1 text-[11px] text-muted">Occurrence {task.repeatCount}. The next one is created when this is done.</p>}
               {!!task.repeat && task.repeatCount <= 1 && <p className="mt-1 text-[11px] text-muted">The next one is created when this is done.</p>}
+            </Field>
+          )}
+          {!!task.titlePattern && (
+            <Field label="Name covers">
+              <select defaultValue={task.covers} disabled={disabled} onChange={(e) => save({ covers: e.target.value as TaskDetail["covers"] })} className={fieldClass}>
+                {Object.entries(COVERS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+              <p className="mt-1 text-[11px] text-muted">Which period the title&apos;s month/year describe, e.g. &quot;The previous month&quot; for a June report on May.</p>
             </Field>
           )}
           <Field label="SOP">
