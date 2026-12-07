@@ -88,18 +88,24 @@ function lastBusinessDay(iso: string) {
 }
 
 /**
- * Provisional tax due dates for the SA tax year (1 March – end of February)
- * containing a date: the first within six months (31 August), the second on
- * the tax year's last day (28/29 February). Weekends move to the Friday before,
- * e.g. the 2027 tax year: 31 Aug 2026 and 26 Feb 2027.
+ * Provisional tax due dates for the year of assessment containing a date,
+ * ending on the last day of month `yearEnd` (2 = February, the SA tax year):
+ * the first six months into the year (31 August for February), the second on
+ * the year's last day. Weekends move to the Friday before, e.g. the 2027 tax
+ * year: 31 Aug 2026 and 26 Feb 2027; a June year-end: 31 Dec and 30 Jun.
  */
-export function provisionalDates(iso: string) {
+export function provisionalDates(iso: string, yearEnd = 2) {
   const [y, m] = iso.split("-").map(Number) as [number, number];
-  const taxYear = m >= 3 ? y + 1 : y;
-  const febEnd = new Date(Date.UTC(taxYear, 2, 0)).getUTCDate();
+  const endYear = m > yearEnd ? y + 1 : y;
+  const monthEnd = (year: number, month: number) => {
+    const t = year * 12 + month - 1;
+    const yy = Math.floor(t / 12);
+    const mm = (t % 12) + 1;
+    return `${yy}-${pad(mm)}-${pad(new Date(Date.UTC(yy, mm, 0)).getUTCDate())}`;
+  };
   return {
-    first: lastBusinessDay(`${taxYear - 1}-08-31`),
-    second: lastBusinessDay(`${taxYear}-02-${febEnd}`),
+    first: lastBusinessDay(monthEnd(endYear, yearEnd - 6)),
+    second: lastBusinessDay(monthEnd(endYear, yearEnd)),
   };
 }
 
@@ -122,6 +128,9 @@ export function nameValues(ctx: NameContext): Record<string, string> {
     week_number: String(isoWeek(date).week),
     provisional_1_due: formatPattern(provisionalDates(date).first, "D MMM YYYY"),
     provisional_2_due: formatPattern(provisionalDates(date).second, "D MMM YYYY"),
+    // Same, for the client's own year of assessment (February when none is set).
+    provisional_1_due_fy: formatPattern(provisionalDates(date, ctx.yearEndMonth ?? 2).first, "D MMM YYYY"),
+    provisional_2_due_fy: formatPattern(provisionalDates(date, ctx.yearEndMonth ?? 2).second, "D MMM YYYY"),
     vat_period: vatPeriod(date).label,
     vat_period_end: vatPeriod(date).end,
     vat_period_minus_1: vatPeriod(shiftMonths(date, -2)).label,
@@ -166,6 +175,8 @@ export const NAME_VARIABLES: { key: string; label: string }[] = [
   { key: "tax_year", label: "SA tax year (Mar–Feb)" },
   { key: "provisional_1_due", label: "Provisional tax 1st payment due (31 Aug 2026)" },
   { key: "provisional_2_due", label: "Provisional tax 2nd payment due (26 Feb 2027)" },
+  { key: "provisional_1_due_fy", label: "Provisional 1st payment, client's year-end" },
+  { key: "provisional_2_due_fy", label: "Provisional 2nd payment, client's year-end" },
   { key: "month_name_minus_1", label: "Previous month (May)" },
   { key: "month_year_minus_1", label: "Previous month + year (May 2026)" },
   { key: "year_minus_1", label: "Previous year (2025)" },
