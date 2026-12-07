@@ -160,26 +160,26 @@ export function defaultPeriodPattern(freq: string) {
 
 export const hasVariables = (s: string | null | undefined) => !!s && /\{\{[^}]+\}\}/.test(s);
 
-/** For the "Insert variable" menus. */
-export const NAME_VARIABLES: { key: string; label: string }[] = [
-  { key: "month_name", label: "Month (June)" },
-  { key: "month_short", label: "Month, short (Jun)" },
-  { key: "month_number", label: "Month number (06)" },
-  { key: "year", label: "Year (2026)" },
-  { key: "quarter", label: "Quarter (Q2)" },
-  { key: "week_number", label: "ISO week (23)" },
-  { key: "vat_period", label: "VAT period, 2-monthly (May–Jun 2026)" },
-  { key: "vat_period_end", label: "VAT period end (June 2026)" },
-  { key: "vat_period_minus_1", label: "Previous VAT period (Mar–Apr 2026)" },
+/**
+ * For the "Insert variable" menus: the ones that suit project names in the
+ * practice. month_number, week_number, client and the individuals' provisional
+ * dates (provisional_1_due / _2_due) still fill in where already used, but
+ * aren't offered.
+ */
+export const NAME_VARIABLES: { key: string; label: string; example?: string }[] = [
+  { key: "month_name", label: "Month", example: "June" },
+  { key: "month_short", label: "Month, short", example: "Jun" },
+  { key: "month_name_minus_1", label: "Previous month", example: "May" },
+  { key: "month_year_minus_1", label: "Previous month + year", example: "May 2026" },
+  { key: "year", label: "Year", example: "2026" },
+  { key: "year_minus_1", label: "Previous year", example: "2025" },
+  { key: "quarter", label: "Quarter", example: "Q2" },
   { key: "fy", label: "Client's financial year" },
   { key: "tax_year", label: "SA tax year (Mar–Feb)" },
-  { key: "provisional_1_due", label: "Provisional 1st payment – individuals (31 Aug)" },
-  { key: "provisional_2_due", label: "Provisional 2nd payment – individuals (end Feb)" },
-  { key: "provisional_1_due_fy", label: "Provisional 1st payment – 6 months after client's year starts" },
-  { key: "provisional_2_due_fy", label: "Provisional 2nd payment – client's year-end" },
-  { key: "month_name_minus_1", label: "Previous month (May)" },
-  { key: "month_year_minus_1", label: "Previous month + year (May 2026)" },
-  { key: "year_minus_1", label: "Previous year (2025)" },
-  { key: "date_formatted:DD MMM YYYY", label: "Date, your format (07 Jun 2026)" },
-  { key: "client", label: "Client name" },
+  { key: "vat_period", label: "VAT period, 2-monthly", example: "May–Jun 2026" },
+  { key: "vat_period_minus_1", label: "Previous VAT period", example: "Mar–Apr 2026" },
+  { key: "vat_period_end", label: "VAT period end", example: "June 2026" },
+  { key: "provisional_1_due_fy", label: "Provisional 1st payment (6 months into the client's year)" },
+  { key: "provisional_2_due_fy", label: "Provisional 2nd payment (client's year-end)" },
+  { key: "date_formatted:DD MMM YYYY", label: "Date, your format", example: "07 Jun 2026" },
 ];

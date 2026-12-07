@@ -93,7 +93,7 @@ export function VariableInput({ defaultValue, onCommit, preview, name, placehold
         <div role="menu" className="absolute right-0 top-full z-50 mt-1 max-h-80 w-[min(26rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-white p-1.5 shadow-xl">
           {NAME_VARIABLES.map((v) => (
             <button key={v.key} type="button" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(v.key)} className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-background">
-              <span>{v.label}</span>
+              <span>{v.label}{!(preview ?? menuContext) && v.example && ` (${v.example})`}</span>
               {(preview ?? menuContext) && <span className="shrink-0 text-xs text-muted">{renderName(`{{${v.key}}}`, (preview ?? menuContext)!)}</span>}
             </button>
           ))}
