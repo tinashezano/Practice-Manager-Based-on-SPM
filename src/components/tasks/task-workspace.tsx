@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { db } from "@/lib/db";
 import { addDays, monthGridRange, startOfWeek, TIMELINE_DAYS, todayISO } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import type { requireUser } from "@/lib/session";
 import { canEditTask } from "@/lib/task-access";
+import { isTaskSignal, TASK_SIGNALS, type TaskSignal } from "@/lib/task-signals";
 import { getTaskDetail, listTasks, taskListSelect, taskWhere, type TaskFilters } from "@/lib/task-queries";
 import { runningTimer } from "@/lib/time";
 import { NewTaskButton } from "./new-task-button";
@@ -47,6 +49,7 @@ export async function TaskWorkspace({
     assigneeId: assigneeParam === "me" ? user.id : assigneeParam,
     status,
     q: str(searchParams.q),
+    signal: isTaskSignal(str(searchParams.signal)) ? (str(searchParams.signal) as TaskSignal) : undefined,
   };
   const today = todayISO();
 
@@ -135,8 +138,40 @@ export async function TaskWorkspace({
     <>
       {header?.(newTask)}
       <TaskToolbar clients={clients} staff={staff} showClientFilter={!clientId && !dealId} />
+      {filters.signal && <SignalBanner signal={filters.signal} searchParams={searchParams} count={db.task.count({ where: taskWhere(filters) })} people={staff} clients={clients} filters={filters} />}
       {body}
       {panel}
     </>
+  );
+}
+
+/** "Showing: Overdue tasks · 15 tasks · for Natasja · Clear" above a drill-down from the Helicopter View. */
+async function SignalBanner({ signal, searchParams, count, people, clients, filters }: {
+  signal: TaskSignal;
+  searchParams: TaskSearchParams;
+  count: Promise<number>;
+  people: { id: string; name: string }[];
+  clients: { id: string; name: string }[];
+  filters: TaskFilters;
+}) {
+  const s = TASK_SIGNALS[signal];
+  const n = await count;
+  const clear = new URLSearchParams();
+  for (const [k, v] of Object.entries(searchParams)) if (typeof v === "string" && k !== "signal" && k !== "limit") clear.set(k, v);
+  const who = filters.assigneeId ? people.find((p) => p.id === filters.assigneeId)?.name : null;
+  const client = filters.clientId ? clients.find((c) => c.id === filters.clientId)?.name : null;
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-brand/30 bg-brand-soft px-4 py-2.5 text-sm">
+      <span className="font-semibold text-brand">Showing: {s.label}</span>
+      <span className="text-muted">
+        {n} task{n === 1 ? "" : "s"}
+        {client && ` · ${client}`}
+        {who && ` · ${who}`} · {s.detail}
+      </span>
+      <span className="ml-auto flex gap-3 text-xs">
+        <Link href="/overview/helicopter" className="text-muted hover:text-foreground">Back to Helicopter View</Link>
+        <Link href={`?${clear.toString()}`} className="font-medium text-brand hover:underline">Show all tasks</Link>
+      </span>
+    </div>
   );
 }

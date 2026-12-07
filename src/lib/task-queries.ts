@@ -1,6 +1,7 @@
 import type { Prisma, TaskStatus } from "@prisma/client";
 import { db } from "@/lib/db";
-import { parseISODate } from "@/lib/dates";
+import { parseISODate, todayISO } from "@/lib/dates";
+import { signalWhere, type TaskSignal } from "@/lib/task-signals";
 
 export type TaskFilters = {
   clientId?: string;
@@ -10,6 +11,8 @@ export type TaskFilters = {
   assigneeId?: string;
   status?: "open" | "done" | "all";
   q?: string;
+  /** A Helicopter View signal, e.g. "overdue" (src/lib/task-signals.ts). */
+  signal?: TaskSignal;
   /** Only tasks with a due date or start date inside [from, to]. */
   from?: string;
   to?: string;
@@ -24,6 +27,11 @@ export function taskWhere(f: TaskFilters): Prisma.TaskWhereInput {
   if (f.status === "open" || !f.status) where.status = { not: "DONE" };
   if (f.status === "done") where.status = "DONE";
   if (f.q) where.title = { contains: f.q, mode: "insensitive" };
+  // The signal sets its own status rule (e.g. overdue = not done), so it wins over "open".
+  if (f.signal) {
+    delete where.status;
+    where.AND = [signalWhere(f.signal, todayISO())];
+  }
   if (f.from && f.to) {
     const from = parseISODate(f.from)!;
     const to = parseISODate(f.to)!;
