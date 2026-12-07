@@ -2,8 +2,8 @@
 
 import clsx from "clsx";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, FolderKanban, Repeat } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FolderKanban, Repeat } from "lucide-react";
+import { useEffect, useState } from "react";
 import { deleteTask, updateTask } from "@/app/(app)/tasks/actions";
 import { DeleteButton } from "@/components/delete-button";
 import { Avatar } from "@/components/avatar";
@@ -56,7 +56,7 @@ function Check({ done, onToggle, disabled }: { done: boolean; onToggle: () => vo
 }
 
 function Row({ task, depth, expanded, onExpand }: { task: TaskRow | TaskRow["subtasks"][number]; depth: number; expanded?: boolean; onExpand?: () => void }) {
-  const { hrefWith, params } = useParamLink();
+  const { hrefWith, go, params } = useParamLink();
   const { run, pending, toast } = useAction();
   const done = task.status === "DONE";
   const selected = params.get("task") === task.id;
@@ -65,8 +65,10 @@ function Row({ task, depth, expanded, onExpand }: { task: TaskRow | TaskRow["sub
 
   return (
     <div
+      // The whole row opens the task; its own buttons and links keep working.
+      onClick={(e) => !(e.target as HTMLElement).closest("button, a, input, select, textarea, label, [role=dialog]") && go({ task: task.id })}
       className={clsx(
-        "group grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2 last:border-0 sm:grid-cols-[1fr_130px_90px_100px_32px_28px]",
+        "group grid cursor-pointer grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2 last:border-0 sm:grid-cols-[1fr_130px_90px_100px_32px_28px]",
         selected ? "bg-brand-soft" : "hover:bg-background",
       )}
     >
@@ -119,21 +121,55 @@ function TaskWithSubtasks({ task }: { task: TaskRow }) {
   );
 }
 
-export function TaskList({ tasks, showClients = true, emptyText = "No tasks match these filters." }: { tasks: TaskRow[]; showClients?: boolean; emptyText?: string }) {
+const STORAGE_KEY = "outset:tasks-collapsed";
+
+/** Collapsed clients and projects, remembered in this browser. */
+function useCollapsed() {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) setCollapsed(JSON.parse(saved));
+    } catch {}
+  }, []);
+  const update = (next: Record<string, boolean>) => {
+    setCollapsed(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {}
+  };
+  return [collapsed, update] as const;
+}
+
+export function TaskList({ tasks, showClients = true, emptyText = "No tasks match these filters." }: { tasks: TaskRow[]; showClients?: boolean; emptyText?: string }) {
+  const [collapsed, setCollapsed] = useCollapsed();
   const groups = groupTasks(tasks);
 
   if (!groups.length) return <div className="rounded-xl border border-dashed border-border bg-surface py-14 text-center text-sm text-muted">{emptyText}</div>;
 
+  const projectKey = (g: Group, p: Group["projects"][number]) => `${g.key}:${p.id ?? "none"}`;
+  const allKeys = groups.flatMap((g) => [...(showClients ? [g.key] : []), ...g.projects.map((p) => projectKey(g, p))]);
+  const anyOpen = allKeys.some((k) => !collapsed[k]);
+  const toggle = (key: string) => setCollapsed({ ...collapsed, [key]: !collapsed[key] });
+
   return (
     <div className="space-y-4">
+      <div className="-mb-2 flex justify-end">
+        <button
+          onClick={() => setCollapsed(anyOpen ? Object.fromEntries(allKeys.map((k) => [k, true])) : {})}
+          className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:bg-surface hover:text-foreground"
+        >
+          {anyOpen ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />} {anyOpen ? "Collapse all" : "Expand all"}
+        </button>
+      </div>
       {groups.map((g) => {
         const open = g.projects.reduce((n, p) => n + p.tasks.filter((t) => t.status !== "DONE").length, 0);
         return (
           <section key={g.key} className="overflow-hidden rounded-xl border border-border bg-surface">
             {showClients && (
               <button
-                onClick={() => setCollapsed((c) => ({ ...c, [g.key]: !c[g.key] }))}
+                onClick={() => toggle(g.key)}
+                aria-expanded={!collapsed[g.key]}
                 className="flex w-full items-center gap-2 border-b border-border bg-background/60 px-3 py-2.5 text-left"
               >
                 {collapsed[g.key] ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
@@ -145,15 +181,30 @@ export function TaskList({ tasks, showClients = true, emptyText = "No tasks matc
               </button>
             )}
             {!collapsed[g.key] &&
-              g.projects.map((p) => (
-                <div key={p.id ?? "none"}>
-                  <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-xs font-medium text-muted">
-                    <FolderKanban size={13} /> {p.name}
+              g.projects.map((p) => {
+                const key = projectKey(g, p);
+                const shut = !!collapsed[key];
+                const openHere = p.tasks.filter((t) => t.status !== "DONE").length;
+                return (
+                  <div key={p.id ?? "none"}>
+                    <button
+                      onClick={() => toggle(key)}
+                      aria-expanded={!shut}
+                      className="flex w-full items-center gap-2 border-b border-border px-3 py-1.5 text-left text-xs font-medium text-muted hover:bg-background"
+                    >
+                      {shut ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                      <FolderKanban size={13} /> <span className="text-foreground/80">{p.name}</span>
+                      <span className="font-normal">{openHere} open{openHere !== p.tasks.length && ` of ${p.tasks.length}`}</span>
+                    </button>
+                    {!shut && (
+                      <>
+                        {p.tasks.map((t) => <TaskWithSubtasks key={t.id} task={t} />)}
+                        <div className="border-b border-border px-3 last:border-0"><QuickAdd clientId={g.clientId ?? undefined} dealId={g.dealId ?? undefined} projectId={p.id} indent={22} /></div>
+                      </>
+                    )}
                   </div>
-                  {p.tasks.map((t) => <TaskWithSubtasks key={t.id} task={t} />)}
-                  <div className="border-b border-border px-3 last:border-0"><QuickAdd clientId={g.clientId ?? undefined} dealId={g.dealId ?? undefined} projectId={p.id} indent={22} /></div>
-                </div>
-              ))}
+                );
+              })}
           </section>
         );
       })}
