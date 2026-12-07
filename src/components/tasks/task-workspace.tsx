@@ -41,7 +41,9 @@ export async function TaskWorkspace({
 }) {
   const view = str(searchParams.view) ?? "list";
   const assigneeParam = str(searchParams.assignee);
-  const status = (str(searchParams.status) ?? "open") as TaskFilters["status"];
+  // ?status=overdue is the Overdue choice in the status menu (same as ?signal=overdue).
+  const overdueStatus = str(searchParams.status) === "overdue";
+  const status = (overdueStatus ? "open" : (str(searchParams.status) ?? "open")) as TaskFilters["status"];
   const filters: TaskFilters = {
     clientId: dealId ? undefined : (clientId ?? str(searchParams.client)),
     dealId,
@@ -49,7 +51,7 @@ export async function TaskWorkspace({
     assigneeId: assigneeParam === "me" ? user.id : assigneeParam,
     status,
     q: str(searchParams.q),
-    signal: isTaskSignal(str(searchParams.signal)) ? (str(searchParams.signal) as TaskSignal) : undefined,
+    signal: overdueStatus ? "overdue" : isTaskSignal(str(searchParams.signal)) ? (str(searchParams.signal) as TaskSignal) : undefined,
   };
   const today = todayISO();
 
@@ -138,7 +140,7 @@ export async function TaskWorkspace({
     <>
       {header?.(newTask)}
       <TaskToolbar clients={clients} staff={staff} showClientFilter={!clientId && !dealId} />
-      {filters.signal && <SignalBanner signal={filters.signal} searchParams={searchParams} count={db.task.count({ where: taskWhere(filters) })} people={staff} clients={clients} filters={filters} />}
+      {filters.signal && <SignalBanner signal={filters.signal} searchParams={searchParams} count={db.task.count({ where: taskWhere(filters) })} people={staff} clients={clients} filters={filters} canHelicopter={can(user.role, "financials.view")} />}
       {body}
       {panel}
     </>
@@ -146,18 +148,19 @@ export async function TaskWorkspace({
 }
 
 /** "Showing: Overdue tasks · 15 tasks · for Natasja · Clear" above a drill-down from the Helicopter View. */
-async function SignalBanner({ signal, searchParams, count, people, clients, filters }: {
+async function SignalBanner({ signal, searchParams, count, people, clients, filters, canHelicopter }: {
   signal: TaskSignal;
   searchParams: TaskSearchParams;
   count: Promise<number>;
   people: { id: string; name: string }[];
   clients: { id: string; name: string }[];
   filters: TaskFilters;
+  canHelicopter: boolean;
 }) {
   const s = TASK_SIGNALS[signal];
   const n = await count;
   const clear = new URLSearchParams();
-  for (const [k, v] of Object.entries(searchParams)) if (typeof v === "string" && k !== "signal" && k !== "limit") clear.set(k, v);
+  for (const [k, v] of Object.entries(searchParams)) if (typeof v === "string" && k !== "signal" && k !== "limit" && !(k === "status" && v === "overdue")) clear.set(k, v);
   const who = filters.assigneeId ? people.find((p) => p.id === filters.assigneeId)?.name : null;
   const client = filters.clientId ? clients.find((c) => c.id === filters.clientId)?.name : null;
   return (
@@ -169,8 +172,8 @@ async function SignalBanner({ signal, searchParams, count, people, clients, filt
         {who && ` · ${who}`} · {s.detail}
       </span>
       <span className="ml-auto flex gap-3 text-xs">
-        <Link href="/overview/helicopter" className="text-muted hover:text-foreground">Back to Helicopter View</Link>
-        <Link href={`?${clear.toString()}`} className="font-medium text-brand hover:underline">Show all tasks</Link>
+        {canHelicopter && <Link href="/overview/helicopter" className="text-muted hover:text-foreground">Back to Helicopter View</Link>}
+        <Link href={`?${clear.toString()}`} className="font-medium text-brand hover:underline">Show all open tasks</Link>
       </span>
     </div>
   );

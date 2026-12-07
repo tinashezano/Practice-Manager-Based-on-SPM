@@ -59,8 +59,18 @@ export function TaskToolbar({ clients, staff, showClientFilter = true }: { clien
         {staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
       </select>
 
-      <select aria-label="Status" value={params.get("status") ?? "open"} onChange={(e) => go({ status: e.target.value === "open" ? null : e.target.value })} className={select}>
+      {/* Overdue = open tasks whose due date has passed (the same filter the Helicopter View opens). */}
+      <select
+        aria-label="Status"
+        value={params.get("signal") === "overdue" ? "overdue" : (params.get("status") ?? "open")}
+        onChange={(e) => {
+          const v = e.target.value;
+          go(v === "overdue" ? { status: null, signal: "overdue" } : { status: v === "open" ? null : v, signal: null });
+        }}
+        className={select}
+      >
         <option value="open">Open</option>
+        <option value="overdue">Overdue</option>
         <option value="done">Done</option>
         <option value="all">All</option>
       </select>
