@@ -7,7 +7,7 @@ import { BookOpen, ChevronRight, Paperclip, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { addComment, attachFiles, deleteTask, removeAttachment, updateTask } from "@/app/(app)/tasks/actions";
 import { Avatar } from "@/components/avatar";
-import { Button, inputClass } from "@/components/ui";
+import { Button, inputBase, inputClass } from "@/components/ui";
 import { formatDate, formatDateTime, toISODate, todayISO } from "@/lib/dates";
 import { formatMinutes } from "@/lib/time-format";
 import { TaskTimer, type RunningTimer } from "@/components/timer";
@@ -15,6 +15,7 @@ import { logTimeAction } from "@/app/(app)/time/actions";
 import { ACCEPT_ATTR, formatBytes } from "@/lib/file-meta";
 import type { TaskDetail } from "@/lib/task-queries";
 import { PRIORITIES, PRIORITY_META, STATUS_META, TASK_STATUSES, taskHome } from "@/lib/task-meta";
+import { DurationInput } from "@/components/duration-input";
 import { RepeatPicker } from "@/components/repeat-picker";
 import { parseRule } from "@/lib/recurrence";
 import { DueDate, StatusBadge } from "./task-bits";
@@ -116,19 +117,8 @@ export function TaskPanel({
           <Field label="Due date">
             <DateInput value={toISODate(task.dueDate)} disabled={disabled} onSave={(v) => save({ dueDate: v })} className={fieldClass} />
           </Field>
-          <Field label="Estimate (h)">
-            <input
-              type="number"
-              min={0}
-              step={0.25}
-              defaultValue={task.estimateMinutes ? Math.round((task.estimateMinutes / 60) * 100) / 100 : ""}
-              disabled={disabled}
-              onBlur={(e) => {
-                const mins = e.target.value === "" ? null : Math.round(Number(e.target.value) * 60);
-                if (mins !== task.estimateMinutes) save({ estimateMinutes: mins });
-              }}
-              className={fieldClass}
-            />
+          <Field label="Estimate">
+            <DurationInput minutes={task.estimateMinutes} disabled={disabled} onSave={(m) => save({ estimateMinutes: m })} inputClassName={`${inputBase} py-1.5`} />
           </Field>
           {!task.parent && (
             <Field label="Repeats">

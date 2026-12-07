@@ -7,6 +7,7 @@ import { useAction } from "@/components/tasks/use-action";
 import { Button, inputBase, inputClass } from "@/components/ui";
 import { PRIORITIES, PRIORITY_META } from "@/lib/task-meta";
 import { RepeatPicker } from "@/components/repeat-picker";
+import { DurationInput } from "@/components/duration-input";
 import { VariableInput } from "@/components/variable-input";
 import { formatDate } from "@/lib/dates";
 import { COVERS_LABELS, defaultPeriodPattern, hasVariables, renderName, type NameContext } from "@/lib/name-vars";
@@ -21,11 +22,11 @@ function Row({ t, depth, resources, first, last }: { t: T; depth: number; resour
   const save = (patch: Parameters<typeof updateTemplateTask>[1]) => run(() => updateTemplateTask(t.id, patch));
   const k = `${t.id}-${t.title}-${t.dueOffsetDays}-${t.estimateMinutes}`;
   return (
-    <div className="grid grid-cols-[1fr_80px_80px_110px_minmax(140px,220px)_80px] items-center gap-2 border-b border-border px-3 py-2 last:border-0" style={{ paddingLeft: 12 + depth * 28 }}>
+    <div className="grid grid-cols-[1fr_80px_130px_110px_minmax(140px,220px)_80px] items-center gap-2 border-b border-border px-3 py-2 last:border-0" style={{ paddingLeft: 12 + depth * 28 }}>
       {toast}
       <input key={`t${k}`} defaultValue={t.title} onBlur={(e) => e.target.value.trim() && e.target.value !== t.title && save({ title: e.target.value })} className={`${inputClass} py-1 ${depth ? "text-xs" : "font-medium"}`} aria-label="Task title" />
       <input key={`d${k}`} type="number" min={0} defaultValue={t.dueOffsetDays ?? ""} placeholder="—" onBlur={(e) => save({ dueOffsetDays: e.target.value === "" ? null : Number(e.target.value) })} className={`${inputBase} w-full py-1 text-right`} aria-label="Due (days after start)" />
-      <input key={`e${k}`} type="number" min={0} step={0.25} defaultValue={t.estimateMinutes ? Math.round((t.estimateMinutes / 60) * 100) / 100 : ""} placeholder="—" onBlur={(e) => save({ estimateMinutes: e.target.value === "" ? null : Math.round(Number(e.target.value) * 60) })} className={`${inputBase} w-full py-1 text-right`} aria-label="Estimate (hours)" />
+      <DurationInput minutes={t.estimateMinutes} onSave={(m) => save({ estimateMinutes: m })} compact inputClassName={`${inputBase} px-2`} className="justify-end" />
       <select value={t.priority} onChange={(e) => save({ priority: e.target.value as Priority })} className={`${inputBase} py-1 text-xs`} aria-label="Priority">
         {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_META[p].label}</option>)}
       </select>
@@ -119,10 +120,10 @@ export function TemplateEditor({ id, name, description, repeat, namePattern, cov
         </div>
       </div>
       <div className="overflow-x-auto rounded-xl border border-border bg-surface">
-        <div className="grid min-w-[760px] grid-cols-[1fr_80px_80px_110px_minmax(140px,220px)_80px] gap-2 border-b border-border bg-background px-3 py-2 text-xs font-medium text-muted">
-          <span>Task</span><span className="text-right" title="Days after the project starts">Due day</span><span className="text-right">Hours</span><span>Priority</span><span>SOP</span><span />
+        <div className="grid min-w-[810px] grid-cols-[1fr_80px_130px_110px_minmax(140px,220px)_80px] gap-2 border-b border-border bg-background px-3 py-2 text-xs font-medium text-muted">
+          <span>Task</span><span className="text-right" title="Days after the project starts">Due day</span><span className="text-right">Estimate</span><span>Priority</span><span>SOP</span><span />
         </div>
-        <div className="min-w-[760px]">
+        <div className="min-w-[810px]">
           {tasks.map((t, i) => (
             <div key={t.id}>
               <Row t={t} depth={0} resources={resources} first={i === 0} last={i === tasks.length - 1} />

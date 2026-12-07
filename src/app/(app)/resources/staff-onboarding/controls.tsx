@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
 import { useAction } from "@/components/tasks/use-action";
 import { Button, inputBase, inputClass } from "@/components/ui";
+import { DurationInput } from "@/components/duration-input";
 import { todayISO } from "@/lib/dates";
 import { addStep, cancelEnrollment, deleteStep, enrollAction, moveStep, updateProgramme, updateStep, type FormState } from "./actions";
 
@@ -32,10 +33,10 @@ function StepRow({ s, resources, first, last }: { s: Step; resources: { id: stri
   return (
     <div className="space-y-2 border-b border-border p-3 last:border-0">
       {toast}
-      <div className="grid grid-cols-[1fr_90px_90px_80px] items-center gap-2">
+      <div className="grid grid-cols-[1fr_90px_140px_80px] items-center gap-2">
         <input key={`t${k}`} defaultValue={s.title} onBlur={(e) => e.target.value.trim().length > 1 && e.target.value !== s.title && save({ title: e.target.value })} className={`${inputClass} py-1 font-medium`} aria-label="Step" />
         <label className="flex items-center gap-1 text-xs text-muted">Day<input key={`d${k}`} type="number" min={0} defaultValue={s.dueOffsetDays} onBlur={(e) => save({ dueOffsetDays: Number(e.target.value) || 0 })} className={`${inputBase} w-full py-1 text-right`} /></label>
-        <label className="flex items-center gap-1 text-xs text-muted">Hrs<input key={`h${k}`} type="number" min={0} step={0.25} defaultValue={s.estimateMinutes ? Math.round((s.estimateMinutes / 60) * 100) / 100 : ""} onBlur={(e) => save({ estimateMinutes: e.target.value === "" ? null : Math.round(Number(e.target.value) * 60) })} className={`${inputBase} w-full py-1 text-right`} /></label>
+        <DurationInput minutes={s.estimateMinutes} onSave={(m) => save({ estimateMinutes: m })} compact inputClassName={`${inputBase} px-2`} className="justify-end" />
         <div className="flex justify-end gap-0.5 text-muted">
           <button disabled={first} onClick={() => run(() => moveStep(s.id, -1))} className="rounded p-1 hover:text-foreground disabled:opacity-30" aria-label="Move up"><ArrowUp size={13} /></button>
           <button disabled={last} onClick={() => run(() => moveStep(s.id, 1))} className="rounded p-1 hover:text-foreground disabled:opacity-30" aria-label="Move down"><ArrowDown size={13} /></button>
