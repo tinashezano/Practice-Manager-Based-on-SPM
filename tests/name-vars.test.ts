@@ -31,6 +31,18 @@ describe("dynamic names", () => {
     expect(renderName("ITR {{tax_year}}", { date: "2026-03-01" })).toBe("ITR 2027");
   });
 
+  it("fills two-monthly VAT periods ending Feb, Apr, Jun, Aug, Oct, Dec", () => {
+    expect(renderName("VAT201 {{vat_period}}", { date: "2026-05-15" })).toBe("VAT201 May–Jun 2026");
+    expect(renderName("VAT201 {{vat_period}}", { date: "2026-06-30" })).toBe("VAT201 May–Jun 2026");
+    expect(renderName("VAT201 {{vat_period}}", { date: "2026-01-01" })).toBe("VAT201 Jan–Feb 2026");
+    expect(renderName("VAT201 {{vat_period}}", { date: "2026-12-31" })).toBe("VAT201 Nov–Dec 2026");
+    expect(renderName("VAT {{vat_period_end}}", { date: "2026-03-10" })).toBe("VAT April 2026");
+    // Return filed in July covers the period just ended; across the new year too.
+    expect(renderName("VAT201 {{vat_period_minus_1}}", { date: "2026-07-01" })).toBe("VAT201 May–Jun 2026");
+    expect(renderName("VAT201 {{vat_period_minus_1}}", { date: "2027-01-05" })).toBe("VAT201 Nov–Dec 2026");
+    expect(renderName("VAT201 {{vat_period}}", { date: "2026-07-01", covers: "PREV_MONTH" })).toBe("VAT201 May–Jun 2026");
+  });
+
   it("ISO weeks around New Year", () => {
     expect(isoWeek("2026-06-07")).toEqual({ week: 23, year: 2026 });
     expect(isoWeek("2027-01-01")).toEqual({ week: 53, year: 2026 }); // Friday, belongs to 2026's last week

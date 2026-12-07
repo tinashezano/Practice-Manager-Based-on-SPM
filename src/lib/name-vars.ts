@@ -67,6 +67,18 @@ export function formatPattern(iso: string, format: string) {
   });
 }
 
+/**
+ * SA two-monthly VAT period (Category A) containing a date: periods end on the
+ * last day of February, April, June, August, October and December, so
+ * 15 May 2026 is in "May–Jun 2026". Every period sits inside one calendar year.
+ */
+export function vatPeriod(iso: string) {
+  const [y, m] = iso.split("-").map(Number) as [number, number];
+  const end = m % 2 === 0 ? m : m + 1;
+  const short = (n: number) => MONTHS[n - 1]!.slice(0, 3);
+  return { label: `${short(end - 1)}–${short(end)} ${y}`, end: `${MONTHS[end - 1]} ${y}` };
+}
+
 /** The values for a context (after "covers" is applied). */
 export function nameValues(ctx: NameContext): Record<string, string> {
   const date = coveredDate(ctx.date, ctx.covers);
@@ -84,6 +96,9 @@ export function nameValues(ctx: NameContext): Record<string, string> {
     year_minus_1: String(y - 1),
     quarter: `Q${Math.ceil(m / 3)}`,
     week_number: String(isoWeek(date).week),
+    vat_period: vatPeriod(date).label,
+    vat_period_end: vatPeriod(date).end,
+    vat_period_minus_1: vatPeriod(shiftMonths(date, -2)).label,
     // SA tax year runs 1 March to the end of February, named after the year it ends.
     tax_year: String(m >= 3 ? y + 1 : y),
     // The client's financial year containing the date, named after the year it ends.
@@ -118,6 +133,9 @@ export const NAME_VARIABLES: { key: string; label: string }[] = [
   { key: "year", label: "Year (2026)" },
   { key: "quarter", label: "Quarter (Q2)" },
   { key: "week_number", label: "ISO week (23)" },
+  { key: "vat_period", label: "VAT period, 2-monthly (May–Jun 2026)" },
+  { key: "vat_period_end", label: "VAT period end (June 2026)" },
+  { key: "vat_period_minus_1", label: "Previous VAT period (Mar–Apr 2026)" },
   { key: "fy", label: "Client's financial year" },
   { key: "tax_year", label: "SA tax year (Mar–Feb)" },
   { key: "month_name_minus_1", label: "Previous month (May)" },
