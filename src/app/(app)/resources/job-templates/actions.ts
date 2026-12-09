@@ -138,15 +138,23 @@ export async function fillSuggestedEstimates(): Promise<{ tasks: number; templat
   const { suggestEstimate } = await import("@/lib/estimate-rules");
   const tplTasks = await db.templateTask.findMany({ where: { estimateMinutes: null }, select: { id: true, title: true, template: { select: { name: true, namePattern: true } } } });
   const tasks = await db.task.findMany({ where: { estimateMinutes: null, status: { not: "DONE" }, projectId: { not: null } }, select: { id: true, title: true, project: { select: { name: true } } } });
+  // One update per suggested value rather than one per row: a firm with a
+  // few thousand tasks would otherwise wait on thousands of round trips.
+  const group = <T extends { id: string }>(rows: T[], minutes: (r: T) => number | null) => {
+    const by = new Map<number, string[]>();
+    for (const r of rows) {
+      const m = minutes(r);
+      if (m) by.set(m, [...(by.get(m) ?? []), r.id]);
+    }
+    return [...by];
+  };
   let templates = 0;
   let filled = 0;
-  for (const t of tplTasks) {
-    const m = suggestEstimate([t.template.name, t.template.namePattern], t.title);
-    if (m) templates += (await db.templateTask.updateMany({ where: { id: t.id, estimateMinutes: null }, data: { estimateMinutes: m } })).count;
+  for (const [m, ids] of group(tplTasks, (t) => suggestEstimate([t.template.name, t.template.namePattern], t.title))) {
+    templates += (await db.templateTask.updateMany({ where: { id: { in: ids }, estimateMinutes: null }, data: { estimateMinutes: m } })).count;
   }
-  for (const t of tasks) {
-    const m = suggestEstimate([t.project?.name], t.title);
-    if (m) filled += (await db.task.updateMany({ where: { id: t.id, estimateMinutes: null }, data: { estimateMinutes: m } })).count;
+  for (const [m, ids] of group(tasks, (t) => suggestEstimate([t.project?.name], t.title))) {
+    filled += (await db.task.updateMany({ where: { id: { in: ids }, estimateMinutes: null }, data: { estimateMinutes: m } })).count;
   }
   revalidatePath("/", "layout");
   return { tasks: filled, templates };

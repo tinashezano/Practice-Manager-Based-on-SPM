@@ -242,6 +242,9 @@ model Task {
   @@index([parentId])
   @@index([assigneeId, status])
   @@index([dueDate])
+  @@index([reviewerId, status])
+  @@index([status, dueDate])
+  @@index([completedAt])
 }
 
 model TaskComment {
@@ -469,6 +472,7 @@ model EmailMessage {
   createdAt DateTime    @default(now())
 
   @@index([status])
+  @@index([createdAt])
 }
 
 // Minimal Postgres-backed job queue (claimed with FOR UPDATE SKIP LOCKED).

@@ -197,11 +197,15 @@ async function moveSubtaskDates(parentId: string, field: "startDate" | "dueDate"
   if (after === undefined || (before?.getTime() ?? null) === (after?.getTime() ?? null)) return;
   const subtasks = await db.task.findMany({ where: { parentId, status: { not: "DONE" } }, select: { id: true, startDate: true, dueDate: true } });
   const shift = before && after ? daysBetween(toISODate(before)!, toISODate(after)!) : null;
-  for (const sub of subtasks) {
-    const current = sub[field];
-    const next = !after ? null : current && shift !== null ? parseISODate(addDays(toISODate(current)!, shift)) : after;
-    await db.task.update({ where: { id: sub.id }, data: { [field]: next } });
-  }
+  if (!subtasks.length) return;
+  // All or nothing, in one round trip.
+  await db.$transaction(
+    subtasks.map((sub) => {
+      const current = sub[field];
+      const next = !after ? null : current && shift !== null ? parseISODate(addDays(toISODate(current)!, shift)) : after;
+      return db.task.update({ where: { id: sub.id }, data: { [field]: next } });
+    }),
+  );
 }
 
 export async function deleteTask(id: string): Promise<Result> {

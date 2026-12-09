@@ -8,7 +8,7 @@ import { itemReturnedEmail, onboardingCompleteEmail, onboardingReminderEmail, qu
 import { enqueue } from "@/lib/jobs";
 import { notify } from "@/lib/notify";
 import { buildChecklist } from "@/lib/onboarding-checklist";
-import { saveFile } from "@/lib/storage";
+import { saveFile, validateFile } from "@/lib/storage";
 
 export { STAGES, STAGE_INFO, TASK_KEYS } from "@/lib/onboarding-meta";
 import { STAGE_INFO, TASK_KEYS } from "@/lib/onboarding-meta";
@@ -175,6 +175,10 @@ export async function clientSubmit(token: string, itemId: string, files: File[],
   if (!files.length && !text) return { ok: false as const, error: item.allowsText ? "Upload a file or type your answer." : "Choose a file to upload." };
   if (item._count.files + files.length > 15) return { ok: false as const, error: "That's too many files for one item. Combine them into a PDF or ZIP." };
 
+  // Check every file first, so a bad second file doesn't leave the first
+  // one saved but the item still showing as not sent.
+  const bad = files.map(validateFile).find(Boolean);
+  if (bad) return { ok: false as const, error: bad };
   try {
     for (const f of files) {
       const stored = await saveFile(f, { purpose: "CLIENT_DOCUMENT", byClient: true });
