@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { parseISODate, toISODate, todayISO } from "@/lib/dates";
 import { catchUpRecurringProjects, createProjectFromTemplate } from "@/lib/projects";
-import { coveredDate, isMonthlyWork, withMonthYear, withPeriodPattern } from "@/lib/name-vars";
+import { houseStyleName, withPeriodPattern } from "@/lib/name-vars";
 import { nextInSeries, periodLabel, repeatSchema } from "@/lib/recurrence";
 import { db } from "@/lib/db";
 import { emitEvent } from "@/lib/events";
@@ -155,6 +155,7 @@ export async function updateProject(input: z.input<typeof editProjectSchema>): P
   const d = parsed.data;
   const before = await db.project.findUnique({ where: { id: d.projectId } });
   if (!before) return { ok: false, error: "Project not found" };
+  const client = await db.client.findUnique({ where: { id: before.clientId }, select: { yearEndMonth: true } });
   if (d.dueDate && d.dueDate < d.startDate) return { ok: false, error: "The due date can't be before the start date" };
   if (d.ownerId && !(await db.user.findFirst({ where: { id: d.ownerId, active: true } }))) return { ok: false, error: "Choose an active team member as owner" };
 
@@ -172,8 +173,8 @@ export async function updateProject(input: z.input<typeof editProjectSchema>): P
   await db.project.update({
     where: { id: d.projectId },
     data: {
-      // Monthly work always shows its month: "Monthly Bookkeeping Jan 27".
-      name: isMonthlyWork(d.name, d.repeat) ? withMonthYear(d.name, coveredDate(d.startDate, before.covers)) : d.name,
+      // Headings in the house style: "Monthly Bookkeeping Jan 27", "Annual Financial Statements Dec 26".
+      name: houseStyleName(d.name, { start: d.startDate, due: d.dueDate || null, covers: before.covers, yearEndMonth: client?.yearEndMonth, rule: d.repeat }),
       description: d.description || null,
       owner: d.ownerId ? { connect: { id: d.ownerId } } : { disconnect: true },
       status: d.status,

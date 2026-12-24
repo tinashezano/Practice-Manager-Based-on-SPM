@@ -259,11 +259,56 @@ export const NAME_VARIABLES: { key: string; label: string; example?: string }[] 
   { key: "date_formatted:DD MMM YYYY", label: "Date, your format", example: "07 Jun 2026" },
 ];
 
+// ---------- Annual work: "Annual Financial Statements Dec 26", "CIPC Annual Return Mar 26" ----------
+
+// A year on its own: "FY2026", "FY 26", "– 2026".
+const YEAR_TOKEN = /(?:\s*[–—-])?\s*\b(?:FY\s?'?(\d{4}|\d{2})|(20\d{2}))\b/i;
+const tokenYear = (m: RegExpMatchArray) => 2000 + Number((m[1] ?? m[2]!).slice(-2));
+const tidyName = (s: string) => s.replace(/\s{2,}/g, " ").trim();
+
+export const isAnnualFinancials = (name: string) => /annual financial statements?|\bafs\b/i.test(name);
+export const isCipcAnnualReturn = (name: string) => /\bannual returns?\b/i.test(name) && !/\b(tax|itr\d*|vat|emp|income)\b/i.test(name);
+
 /**
- * The name a project or task gets: variables filled in and, for monthly work,
- * the month and year of the period it covers in the house style ("Jan 27").
+ * AFS heading with the client's year-end: "Annual Financial Statements FY2026"
+ * → "Annual Financial Statements Dec 26" (December year-end). With no year in
+ * the name, the latest year-end on or before `iso` is used.
  */
+export function withYearEnd(name: string, yearEndMonth: number | null | undefined, iso: string) {
+  if (MONTH_YEAR.test(name)) return withMonthYear(name, iso);
+  const ye = yearEndMonth && yearEndMonth >= 1 && yearEndMonth <= 12 ? yearEndMonth : 12;
+  const tok = name.match(YEAR_TOKEN);
+  const [y, m] = iso.split("-").map(Number) as [number, number];
+  const year = tok ? tokenYear(tok) : m >= ye ? y : y - 1;
+  const label = `${SHORT[ye - 1]} ${String(year).slice(2)}`;
+  return tidyName(tok ? name.replace(YEAR_TOKEN, ` ${label}`) : `${name.replace(/\s*[–—-]\s*$/, "")} ${label}`);
+}
+
+/** CIPC annual return heading with the month it falls due: "CIPC Annual Return – 2026" → "CIPC Annual Return Mar 26". */
+export function withDueMonth(name: string, iso: string) {
+  if (MONTH_YEAR.test(name)) return withMonthYear(name, iso);
+  const tok = name.match(YEAR_TOKEN);
+  if (!tok) return withMonthYear(name, iso);
+  const m = Number(iso.slice(5, 7));
+  return tidyName(name.replace(YEAR_TOKEN, ` ${SHORT[m - 1]} ${String(tokenYear(tok)).slice(2)}`));
+}
+
+/**
+ * Any heading in the house style: monthly work by the month it covers, AFS by
+ * the client's year-end, CIPC annual returns by the month they're due. Other
+ * names are returned unchanged.
+ */
+export function houseStyleName(
+  name: string,
+  o: { start: string; due?: string | null; covers?: Covers | null; yearEndMonth?: number | null; rule?: { freq?: string; interval?: number } | null },
+) {
+  if (isAnnualFinancials(name)) return withYearEnd(name, o.yearEndMonth, o.due ?? o.start);
+  if (isCipcAnnualReturn(name)) return withDueMonth(name, o.due ?? o.start);
+  if (isMonthlyWork(name, o.rule)) return withMonthYear(name, coveredDate(o.start, o.covers));
+  return name;
+}
+
+/** The name a project or task gets: variables filled in, then the house style. */
 export function finalName(pattern: string, ctx: NameContext, rule?: { freq?: string; interval?: number } | null) {
-  const name = renderName(pattern, ctx);
-  return isMonthlyWork(name, rule) ? withMonthYear(name, coveredDate(ctx.date, ctx.covers)) : name;
+  return houseStyleName(renderName(pattern, ctx), { start: ctx.date, covers: ctx.covers, yearEndMonth: ctx.yearEndMonth, rule });
 }

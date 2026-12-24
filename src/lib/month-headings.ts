@@ -1,9 +1,11 @@
 import { db } from "@/lib/db";
-import { coveredDate, isMonthlyWork, shiftMonthYear, shortMonthPattern, withMonthYear } from "@/lib/name-vars";
+import { houseStyleName, isMonthlyWork, shiftMonthYear, shortMonthPattern, withMonthYear } from "@/lib/name-vars";
 import { parseRule, type RepeatRule } from "@/lib/recurrence";
 
-// Monthly work carries its month and year in the heading, in one house style:
-// "Monthly Bookkeeping Jan 27", "EMP201 Payroll Submission Jan 27".
+// Headings carry their month and year in one house style:
+// "Monthly Bookkeeping Jan 27", "EMP201 Payroll Submission Jan 27",
+// "Annual Financial Statements Dec 26" (client's year-end),
+// "CIPC Annual Return Mar 26" (month it's due).
 // Only names change here: no task, date, person or any other field is touched.
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -18,19 +20,18 @@ const MONTH_VAR = /\{\{\s*month_(name|short)\s*\}\}/;
  */
 export async function applyMonthHeadings() {
   const [projects, templates, tasks] = await Promise.all([
-    db.project.findMany({ select: { id: true, name: true, namePattern: true, startDate: true, createdAt: true, covers: true, repeat: true, template: { select: { repeat: true } } } }),
+    db.project.findMany({ select: { id: true, name: true, namePattern: true, startDate: true, dueDate: true, createdAt: true, covers: true, repeat: true, template: { select: { repeat: true } }, client: { select: { yearEndMonth: true } } } }),
     db.projectTemplate.findMany({ where: { namePattern: { not: null } }, select: { id: true, name: true, namePattern: true, repeat: true } }),
     // Standalone top-level tasks; tasks inside a project sit under its heading,
     // and lead or automation tasks aren't monthly work.
-    db.task.findMany({ where: { parentId: null, projectId: null, dealId: null, automationKey: null }, select: { id: true, title: true, repeat: true, startDate: true, dueDate: true, createdAt: true } }),
+    db.task.findMany({ where: { parentId: null, projectId: null, dealId: null, automationKey: null }, select: { id: true, title: true, repeat: true, startDate: true, dueDate: true, createdAt: true, client: { select: { yearEndMonth: true } } } }),
   ]);
 
   const writes = [];
   for (const p of projects) {
     const rule = parseRule(p.repeat) ?? parseRule(p.template?.repeat) ?? (p.namePattern && MONTH_VAR.test(p.namePattern) ? ({ freq: "monthly", interval: 1 } as const) : null);
-    if (!isMonthlyWork(p.name, rule)) continue;
-    const name = withMonthYear(p.name, coveredDate(iso(p.startDate ?? p.createdAt), p.covers));
-    const namePattern = p.namePattern ? shortMonthPattern(p.namePattern) : null;
+    const name = houseStyleName(p.name, { start: iso(p.startDate ?? p.createdAt), due: p.dueDate && iso(p.dueDate), covers: p.covers, yearEndMonth: p.client.yearEndMonth, rule });
+    const namePattern = p.namePattern && isMonthlyWork(p.name, rule) ? shortMonthPattern(p.namePattern) : p.namePattern;
     if (name !== p.name || namePattern !== p.namePattern) writes.push(db.project.update({ where: { id: p.id }, data: { name, namePattern } }));
   }
   for (const t of templates) {
@@ -39,12 +40,11 @@ export async function applyMonthHeadings() {
     if (namePattern !== t.namePattern) writes.push(db.projectTemplate.update({ where: { id: t.id }, data: { namePattern } }));
   }
   for (const t of tasks) {
-    if (!isMonthlyWork(t.title, parseRule(t.repeat))) continue;
-    const title = withMonthYear(t.title, iso(t.startDate ?? t.dueDate ?? t.createdAt));
+    const title = houseStyleName(t.title, { start: iso(t.startDate ?? t.dueDate ?? t.createdAt), due: t.dueDate && iso(t.dueDate), yearEndMonth: t.client?.yearEndMonth, rule: parseRule(t.repeat) });
     if (title !== t.title) writes.push(db.task.update({ where: { id: t.id }, data: { title } }));
   }
   for (let i = 0; i < writes.length; i += 200) await db.$transaction(writes.slice(i, i + 200));
-  if (writes.length) console.log(`[names] ${writes.length} monthly heading(s) updated to the "Jan 27" style.`);
+  if (writes.length) console.log(`[names] ${writes.length} heading(s) updated to the house style ("Jan 27").`);
   return writes.length;
 }
 
