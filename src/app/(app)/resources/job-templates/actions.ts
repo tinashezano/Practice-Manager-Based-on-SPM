@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { defaultPeriodPattern, hasVariables, renderName } from "@/lib/name-vars";
+import { finalName, hasVariables, withPeriodPattern } from "@/lib/name-vars";
 import { parseRule, repeatSchema } from "@/lib/recurrence";
 import { requirePermission } from "@/lib/session";
 
@@ -68,8 +68,8 @@ export async function renameOpenFromTemplate(id: string): Promise<Result & { ren
     if (!t.namePattern) break;
     const ctx = { date: (p.startDate ?? p.createdAt).toISOString().slice(0, 10), covers: t.covers, yearEndMonth: p.client.yearEndMonth, client: p.client.name };
     const rule = parseRule(p.repeat);
-    const pattern = rule && !hasVariables(t.namePattern) ? `${t.namePattern} – ${defaultPeriodPattern(rule.freq)}` : t.namePattern;
-    await db.project.update({ where: { id: p.id }, data: { name: renderName(pattern, ctx), namePattern: pattern, covers: t.covers } });
+    const pattern = rule && !hasVariables(t.namePattern) ? withPeriodPattern(t.namePattern, rule.freq) : t.namePattern;
+    await db.project.update({ where: { id: p.id }, data: { name: finalName(pattern, ctx, rule ?? parseRule(t.repeat)), namePattern: pattern, covers: t.covers } });
     renamed++;
   }
   revalidatePath("/", "layout");

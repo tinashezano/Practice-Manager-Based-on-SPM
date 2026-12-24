@@ -10,7 +10,7 @@ import { useAction } from "@/components/tasks/use-action";
 import { Button, inputClass } from "@/components/ui";
 import { VariableInput } from "@/components/variable-input";
 import { formatDate, todayISO } from "@/lib/dates";
-import { renderName, type Covers } from "@/lib/name-vars";
+import { finalName, type Covers } from "@/lib/name-vars";
 import type { RepeatRule } from "@/lib/recurrence";
 import { PROJECT_STATUS_META } from "@/lib/task-meta";
 
@@ -143,14 +143,14 @@ function EditProjectDialog({ project, staff, onClose }: { project: EditableProje
                 allowEmpty
                 preview={null}
                 menuContext={{ date: project.nextRunDate ?? v.startDate, covers: project.covers, yearEndMonth: project.yearEndMonth, client: project.clientName }}
-                placeholder={`${v.name} – {{month_name}} {{year}}`}
+                placeholder={`${v.name} {{month_short}} {{year_short}}`}
                 ariaLabel="Name for future projects"
                 className="mt-1"
                 inputClassName={inputClass}
               />
               {v.namePattern && (
                 <span className="mt-1 block font-normal">
-                  e.g. <strong className="text-foreground">{renderName(v.namePattern, { date: project.nextRunDate ?? v.startDate, covers: project.covers, yearEndMonth: project.yearEndMonth, client: project.clientName })}</strong>
+                  e.g. <strong className="text-foreground">{finalName(v.namePattern, { date: project.nextRunDate ?? v.startDate, covers: project.covers, yearEndMonth: project.yearEndMonth, client: project.clientName }, v.repeat)}</strong>
                 </span>
               )}
             </div>

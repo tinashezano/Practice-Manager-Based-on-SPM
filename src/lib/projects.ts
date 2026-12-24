@@ -2,7 +2,7 @@ import { Prisma, type Covers } from "@prisma/client";
 import { addDays, parseISODate, todayISO } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { notify } from "@/lib/notify";
-import { defaultPeriodPattern, hasVariables, renderName, type NameContext } from "@/lib/name-vars";
+import { finalName, hasVariables, withPeriodPattern, type NameContext } from "@/lib/name-vars";
 import { nextInSeries, parseRule, periodLabel, type RepeatRule } from "@/lib/recurrence";
 
 /**
@@ -44,10 +44,10 @@ export async function createProjectFromTemplate(p: {
   let nextRun = rule ? nextInSeries(rule, start, count) : null;
   while (rule && nextRun && periodLabel(rule, nextRun) === periodLabel(rule, start)) nextRun = nextInSeries(rule, nextRun, count);
   // A recurring project with a plain name gets the period added ("– June 2026").
-  const pattern = rule && !hasVariables(baseName) ? `${baseName} – ${defaultPeriodPattern(rule.freq)}` : baseName;
+  const pattern = rule && !hasVariables(baseName) ? withPeriodPattern(baseName, rule.freq) : baseName;
   const covers = p.covers ?? template?.covers ?? "CURRENT";
   const ctx: NameContext = { date: start, covers, yearEndMonth: client.yearEndMonth, client: client.name };
-  const name = renderName(pattern, ctx);
+  const name = finalName(pattern, ctx, rule);
 
   return db.$transaction(async (tx: Prisma.TransactionClient) => {
     const project = await tx.project.create({

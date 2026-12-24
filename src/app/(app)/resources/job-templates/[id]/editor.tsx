@@ -10,7 +10,7 @@ import { RepeatPicker } from "@/components/repeat-picker";
 import { DurationInput } from "@/components/duration-input";
 import { VariableInput } from "@/components/variable-input";
 import { formatDate } from "@/lib/dates";
-import { COVERS_LABELS, defaultPeriodPattern, hasVariables, renderName, type NameContext } from "@/lib/name-vars";
+import { COVERS_LABELS, finalName, hasVariables, withPeriodPattern, type NameContext } from "@/lib/name-vars";
 import type { RepeatRule } from "@/lib/recurrence";
 import { addTemplateTask, deleteTemplate, deleteTemplateTask, moveTemplateTask, renameOpenFromTemplate, setTemplateNaming, setTemplateRepeat, updateTemplate, updateTemplateTask } from "../actions";
 
@@ -62,7 +62,7 @@ export function TemplateEditor({ id, name, description, repeat, namePattern, cov
   const [renamed, setRenamed] = useState<string | null>(null);
   // Previews use an example client with a February year-end.
   const preview: NameContext = { date: anchor, covers: cover, yearEndMonth: 2, client: "Example Client (Pty) Ltd" };
-  const shownName = renderName(rule && !hasVariables(pattern || name) ? `${pattern || name} – ${defaultPeriodPattern(rule.freq)}` : pattern || name, preview);
+  const shownName = finalName(rule && !hasVariables(pattern || name) ? withPeriodPattern(pattern || name, rule.freq) : pattern || name, preview, rule);
   const dirty = v.name !== name || v.description !== description;
   return (
     <div className="space-y-4">

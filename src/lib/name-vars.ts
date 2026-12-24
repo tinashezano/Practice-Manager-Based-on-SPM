@@ -124,6 +124,7 @@ export function nameValues(ctx: NameContext): Record<string, string> {
     month_year_minus_1: `${MONTHS[pm - 1]} ${py}`,
     year: String(y),
     year_minus_1: String(y - 1),
+    year_short: String(y).slice(2),
     quarter: `Q${Math.ceil(m / 3)}`,
     week_number: String(isoWeek(date).week),
     provisional_1_due: formatPattern(provisionalDates(date).first, "D MMM YYYY"),
@@ -155,7 +156,80 @@ export function renderName(pattern: string, ctx: NameContext) {
 
 /** The suffix recurring projects get when their name has no variables: "– June 2026", "– 2026", "– 7 Jun 2026". */
 export function defaultPeriodPattern(freq: string) {
-  return freq === "monthly" ? "{{month_name}} {{year}}" : freq === "yearly" ? "{{year}}" : "{{date_formatted:D MMM YYYY}}";
+  return freq === "monthly" ? "{{month_short}} {{year_short}}" : freq === "yearly" ? "{{year}}" : "{{date_formatted:D MMM YYYY}}";
+}
+
+/** A recurring name with the period added: "Monthly Bookkeeping {{month_short}} {{year_short}}", "AFS – {{year}}". */
+export function withPeriodPattern(base: string, freq: string) {
+  return freq === "monthly" ? `${base} ${defaultPeriodPattern(freq)}` : `${base} – ${defaultPeriodPattern(freq)}`;
+}
+
+// ---------- "Monthly Bookkeeping Jan 27": month + year in monthly headings ----------
+
+const SHORT = MONTHS.map((m) => m.slice(0, 3));
+const MONTH_ALT = "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec";
+// Month + year (full or short, 2- or 4-digit year), with any dash before it.
+const MONTH_YEAR = new RegExp(`(?:\\s*[–—-])?\\s*\\b(${MONTH_ALT})\\.?\\s+'?(\\d{4}|\\d{2})\\b`, "i");
+// A full month name with no year after it ("Payroll – December").
+const MONTH_ONLY = new RegExp(`(?:\\s*[–—-])?\\s*\\b(${MONTHS.join("|")})\\b(?!\\.?\\s+'?\\d)`);
+const monthIndex = (word: string) => SHORT.findIndex((m) => m.toLowerCase() === word.slice(0, 3).toLowerCase());
+
+/** "Jan 27" for a date. */
+export function monthYearLabel(iso: string) {
+  const [y, m] = iso.split("-").map(Number) as [number, number];
+  return `${SHORT[m - 1]} ${String(y).slice(2)}`;
+}
+
+/**
+ * Work that happens every month and should carry "Jan 27" in its heading:
+ * a monthly repeat, or (with no repeat set) a bookkeeping / payroll / EMP201 /
+ * management accounts / "monthly" name. VAT (2-monthly), annual and
+ * provisional work keep their own period names.
+ */
+export function isMonthlyWork(name: string, rule?: { freq?: string; interval?: number } | null) {
+  if (/\bvat|annual|provisional|year[- ]?end|\bafs\b/i.test(name)) return false;
+  if (rule?.freq) return rule.freq === "monthly" && (rule.interval ?? 1) === 1;
+  return /book\s*-?keeping|payroll|emp\s*-?201|management accounts|\bmonthly\b/i.test(name);
+}
+
+/**
+ * The heading in the house style: "Monthly Bookkeeping – December 2026" →
+ * "Monthly Bookkeeping Dec 26"; a name with no month gets the month of `iso`
+ * added. Running it again changes nothing.
+ */
+export function withMonthYear(name: string, iso: string) {
+  const tidy = (s: string) => s.replace(/\s{2,}/g, " ").trim();
+  const my = name.match(MONTH_YEAR);
+  if (my) {
+    const yy = my[2]!.length === 4 ? my[2]!.slice(2) : my[2]!;
+    return tidy(name.replace(MONTH_YEAR, ` ${SHORT[monthIndex(my[1]!)]} ${yy}`));
+  }
+  const mo = name.match(MONTH_ONLY);
+  if (mo) {
+    // The year that puts that month closest to the date.
+    const [y, m] = iso.split("-").map(Number) as [number, number];
+    const k = monthIndex(mo[1]!) + 1;
+    const year = [y - 1, y, y + 1].sort((a, b) => Math.abs(a * 12 + k - (y * 12 + m)) - Math.abs(b * 12 + k - (y * 12 + m)))[0]!;
+    return tidy(name.replace(MONTH_ONLY, ` ${SHORT[k - 1]} ${String(year).slice(2)}`));
+  }
+  return tidy(`${name.replace(/\s*[–—-]\s*$/, "")} ${monthYearLabel(iso)}`);
+}
+
+/** Moves the month in a heading on by `months` ("EMP201 Dec 26" + 1 → "EMP201 Jan 27"); null if it has none. */
+export function shiftMonthYear(name: string, months: number) {
+  const my = name.match(MONTH_YEAR);
+  if (!my) return null;
+  const y = Number(my[2]!.length === 4 ? my[2] : `20${my[2]}`);
+  const t = y * 12 + monthIndex(my[1]!) + months;
+  return withMonthYear(name.replace(MONTH_YEAR, ""), `${Math.floor(t / 12)}-${pad((t % 12) + 1)}-01`);
+}
+
+/** Old monthly patterns to the house style: "X – {{month_name}} {{year}}" → "X {{month_short}} {{year_short}}". */
+export function shortMonthPattern(pattern: string) {
+  return pattern
+    .replace(/(?:\s*[–—-])?\s*\{\{\s*month_name\s*\}\}\s+\{\{\s*year\s*\}\}/g, " {{month_short}} {{year_short}}")
+    .replace(/(?:\s*[–—-])?\s*\{\{\s*month_short\s*\}\}\s+\{\{\s*year\s*\}\}/g, " {{month_short}} {{year_short}}")
+    .trim();
 }
 
 export const hasVariables = (s: string | null | undefined) => !!s && /\{\{[^}]+\}\}/.test(s);
@@ -173,6 +247,7 @@ export const NAME_VARIABLES: { key: string; label: string; example?: string }[] 
   { key: "month_year_minus_1", label: "Previous month + year", example: "May 2026" },
   { key: "year", label: "Year", example: "2026" },
   { key: "year_minus_1", label: "Previous year", example: "2025" },
+  { key: "year_short", label: "Year, short", example: "26" },
   { key: "quarter", label: "Quarter", example: "Q2" },
   { key: "fy", label: "Client's financial year" },
   { key: "tax_year", label: "SA tax year (Mar–Feb)" },
@@ -183,3 +258,12 @@ export const NAME_VARIABLES: { key: string; label: string; example?: string }[] 
   { key: "provisional_2_due_fy", label: "Provisional 2nd payment (client's year-end)" },
   { key: "date_formatted:DD MMM YYYY", label: "Date, your format", example: "07 Jun 2026" },
 ];
+
+/**
+ * The name a project or task gets: variables filled in and, for monthly work,
+ * the month and year of the period it covers in the house style ("Jan 27").
+ */
+export function finalName(pattern: string, ctx: NameContext, rule?: { freq?: string; interval?: number } | null) {
+  const name = renderName(pattern, ctx);
+  return isMonthlyWork(name, rule) ? withMonthYear(name, coveredDate(ctx.date, ctx.covers)) : name;
+}

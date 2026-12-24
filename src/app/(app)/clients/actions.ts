@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { parseISODate, toISODate, todayISO } from "@/lib/dates";
 import { catchUpRecurringProjects, createProjectFromTemplate } from "@/lib/projects";
-import { defaultPeriodPattern } from "@/lib/name-vars";
+import { coveredDate, isMonthlyWork, withMonthYear, withPeriodPattern } from "@/lib/name-vars";
 import { nextInSeries, periodLabel, repeatSchema } from "@/lib/recurrence";
 import { db } from "@/lib/db";
 import { emitEvent } from "@/lib/events";
@@ -165,14 +165,15 @@ export async function updateProject(input: z.input<typeof editProjectSchema>): P
     const sameRule = JSON.stringify(d.repeat) === JSON.stringify(before.repeat) && toISODate(before.startDate) === d.startDate;
     let next = sameRule && before.nextRunDate ? toISODate(before.nextRunDate) : nextInSeries(d.repeat, d.startDate, before.repeatCount);
     while (next && !sameRule && periodLabel(d.repeat, next) === periodLabel(d.repeat, d.startDate)) next = nextInSeries(d.repeat, next, before.repeatCount);
-    const pattern = d.namePattern || before.namePattern || `${d.name} – ${defaultPeriodPattern(d.repeat.freq)}`;
+    const pattern = d.namePattern || before.namePattern || withPeriodPattern(d.name, d.repeat.freq);
     repeatData = { repeat: d.repeat, nextRunDate: parseISODate(next), namePattern: pattern };
   }
 
   await db.project.update({
     where: { id: d.projectId },
     data: {
-      name: d.name,
+      // Monthly work always shows its month: "Monthly Bookkeeping Jan 27".
+      name: isMonthlyWork(d.name, d.repeat) ? withMonthYear(d.name, coveredDate(d.startDate, before.covers)) : d.name,
       description: d.description || null,
       owner: d.ownerId ? { connect: { id: d.ownerId } } : { disconnect: true },
       status: d.status,

@@ -6,7 +6,7 @@ import { Button, inputClass } from "@/components/ui";
 import type { Covers } from "@prisma/client";
 import { RepeatPicker } from "@/components/repeat-picker";
 import { VariableInput } from "@/components/variable-input";
-import { defaultPeriodPattern, hasVariables, renderName } from "@/lib/name-vars";
+import { finalName, hasVariables, withPeriodPattern } from "@/lib/name-vars";
 import { todayISO } from "@/lib/dates";
 import type { RepeatRule } from "@/lib/recurrence";
 import { addContact, createProject, type FormState } from "../actions";
@@ -122,8 +122,8 @@ export function NewProjectForm({
         const base = typed || template?.namePattern || template?.name;
         if (!base) return null;
         const r = rule === undefined ? (template?.repeat ?? null) : rule;
-        const pattern = r && !hasVariables(base) ? `${base} – ${defaultPeriodPattern(r.freq)}` : base;
-        return <p className="text-xs text-muted">Will be called <strong className="text-foreground">{renderName(pattern, { date: start, covers: template?.covers, yearEndMonth, client: clientName })}</strong></p>;
+        const pattern = r && !hasVariables(base) ? withPeriodPattern(base, r.freq) : base;
+        return <p className="text-xs text-muted">Will be called <strong className="text-foreground">{finalName(pattern, { date: start, covers: template?.covers, yearEndMonth, client: clientName }, r)}</strong></p>;
       })()}
       {template && <p className="text-xs text-muted">Tasks are assigned to the owner and dated from the start date.</p>}
       {state.error && <p className="text-xs text-danger">{state.error}</p>}

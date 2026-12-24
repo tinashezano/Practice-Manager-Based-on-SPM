@@ -18,6 +18,7 @@ import { enqueue } from "@/lib/jobs";
 import { notify } from "@/lib/notify";
 import { sendDueReminders } from "@/lib/due-reminders";
 import { nextInSeries, parseRule } from "@/lib/recurrence";
+import { applyMonthHeadings, nextTaskTitle } from "@/lib/month-headings";
 import { getAutomation } from "./settings";
 
 // Keys stored on automation-created tasks.
@@ -248,7 +249,7 @@ async function createNextOccurrence(task: Prisma.TaskGetPayload<{ include: { sub
   await db.$transaction(async (tx) => {
     const next = await tx.task.create({
       data: {
-        title: task.title,
+        title: nextTaskTitle(task, rule, nextDue),
         description: task.description,
         clientId: task.clientId,
         dealId: task.dealId,
@@ -435,6 +436,7 @@ async function dailyJob() {
     await db.resource.update({ where: { id: r.id }, data: { reviewNotifiedAt: new Date() } });
   }
   await catchUpRecurringProjects();
+  await applyMonthHeadings().catch((err) => console.error("[names] month headings failed:", err));
   const reminders = await getAutomation("task.dueReminders");
   if (reminders.enabled) await sendDueReminders(reminders.config.daysAhead ?? 1);
   await scheduleNextDaily();
